@@ -1,6 +1,9 @@
 package com.jianyi.outfit.data.remote
 
 import io.ktor.client.HttpClient
+import io.ktor.http.URLBuilder
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
@@ -32,6 +35,22 @@ internal val weatherJson: Json = Json {
 /** 平台 HTTP 引擎：Android 走 OkHttp，iOS 走 NSURLSession(Darwin) */
 internal expect fun httpClientEngine(): HttpClientEngine
 
+/** 天气接口的轻量抽象，便于在仓库测试中替换网络实现。 */
+interface WeatherApi {
+    suspend fun queryByIp(id: String, key: String, ip: String? = null): WeatherResponse
+
+    suspend fun queryByAddress(
+        id: String,
+        key: String,
+        province: String,
+        city: String,
+        day: Int? = null,
+        hourType: Int? = null
+    ): WeatherResponse
+
+    suspend fun queryByLatLon(id: String, key: String, lat: Double, lon: Double): LatLonWeatherResponse
+}
+
 /**
  * 天气接口客户端。取代原来的 Retrofit `WeatherApiService`。
  *
@@ -41,9 +60,11 @@ internal expect fun httpClientEngine(): HttpClientEngine
  * baseUrl 每次构造时归一化补斜杠，与原 RetrofitClient.create() 的行为一致
  * （设置页允许用户自填接口地址）。
  */
-class WeatherApiClient(baseUrl: String = DEFAULT_BASE_URL) {
+class WeatherApiClient(baseUrl: String = DEFAULT_BASE_URL) : WeatherApi {
 
-    private val root: String = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+    private val root: String = validateBaseUrl(baseUrl).let {
+        if (it.endsWith("/")) it else "$it/"
+    }
 
     private val client = HttpClient(httpClientEngine()) {
         install(ContentNegotiation) { json(weatherJson) }
@@ -65,17 +86,17 @@ class WeatherApiClient(baseUrl: String = DEFAULT_BASE_URL) {
     }.body()
 
     /** IP 自动定位查询：不传 ip 时自动获取调用方 IP 所在地天气 */
-    suspend fun queryByIp(id: String, key: String, ip: String? = null): WeatherResponse =
+    override suspend fun queryByIp(id: String, key: String, ip: String?): WeatherResponse =
         get("api/tianqi/tqybip.php", "id" to id, "key" to key, "ip" to ip)
 
     /** 地址查询：省 + 市/区；day=7 时返回 7 天预报 */
-    suspend fun queryByAddress(
+    override suspend fun queryByAddress(
         id: String,
         key: String,
         province: String,
         city: String,
-        day: Int? = null,
-        hourType: Int? = null
+        day: Int?,
+        hourType: Int?
     ): WeatherResponse = get(
         "api/tianqi/tqyb.php",
         "id" to id, "key" to key, "sheng" to province, "place" to city,
@@ -83,6 +104,22 @@ class WeatherApiClient(baseUrl: String = DEFAULT_BASE_URL) {
     )
 
     /** 经纬度查询：GPS 定位后精确查询（响应结构为全球数据源，独立 DTO） */
-    suspend fun queryByLatLon(id: String, key: String, lat: Double, lon: Double): LatLonWeatherResponse =
+    override suspend fun queryByLatLon(id: String, key: String, lat: Double, lon: Double): LatLonWeatherResponse =
         get("api/tianqi/tqybjw1.php", "id" to id, "key" to key, "lat" to lat, "lon" to lon)
+}
+
+private fun validateBaseUrl(baseUrl: String): String {
+    require(baseUrl.isNotBlank()) { "天气接口地址不能为空" }
+    require(!baseUrl.any { it.isWhitespace() || it == '\\' || it == '@' }) { "天气接口地址无效" }
+    val parsed = try {
+        Url(baseUrl)
+    } catch (e: Exception) {
+        throw IllegalArgumentException("天气接口地址无效", e)
+    }
+    require(parsed.protocol == URLProtocol.HTTPS && parsed.host.isNotBlank()) {
+        "天气接口地址必须是合法的 HTTPS 地址"
+    }
+    require(parsed.user == null && parsed.password == null) { "天气接口地址不能包含用户信息" }
+    // Url 对合法输入进行规范化，避免查询参数、fragment 或路径结尾产生歧义。
+    return URLBuilder(parsed).buildString()
 }

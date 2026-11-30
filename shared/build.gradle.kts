@@ -144,6 +144,10 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
+        // ViewModel 测试在 JVM 上运行，需要 Dispatchers.Main 的测试实现；iOS 不引入此依赖。
+        androidUnitTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test.jvm)
+        }
     }
 }
 

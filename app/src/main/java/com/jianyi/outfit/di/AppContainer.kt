@@ -79,7 +79,7 @@ class AppContainer(context: Context) : AppDependencies {
     /** 每日推送调度能力：Android 侧包装 WorkManager 静态工具 */
     override val pushScheduler: PushScheduler = object : PushScheduler {
         override fun ensureScheduled(pushHour: Int) =
-            DailyPushScheduler.ensureScheduled(context.applicationContext, pushHour)
+            DailyPushScheduler.schedule(context.applicationContext, pushHour)
 
         override fun cancel() = DailyPushScheduler.cancel(context.applicationContext)
     }

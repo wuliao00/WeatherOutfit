@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 11 及以下全量备份规则：
-  排除天气缓存数据库（weather_cache.db），历史城市 / 模板 / 设置照常备份。
+  排除天气缓存数据库，以及含 API 凭证的 DataStore 设置文件。
+  历史城市与穿搭模板仍可备份；内部调度标记不跨设备恢复。
 -->
 <full-backup-content>
     <exclude domain="database" path="weather_cache.db" />
     <exclude domain="database" path="weather_cache.db-wal" />
     <exclude domain="database" path="weather_cache.db-shm" />
     <exclude domain="database" path="weather_cache.db-journal" />
+    <exclude domain="file" path="datastore/user_settings.preferences_pb" />
+    <exclude domain="sharedpref" path="internal_state.xml" />
 </full-backup-content>

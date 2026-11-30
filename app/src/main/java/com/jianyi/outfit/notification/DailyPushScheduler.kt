@@ -2,33 +2,68 @@ package com.jianyi.outfit.notification
 
 import android.content.Context
 import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequest
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 /**
- * 每日推送调度器：基于 WorkManager 的持久化周期任务。
- * 相比 AlarmManager：任务随系统持久化，设备重启 / 应用被杀后自动恢复，
- * 无需手动重新注册；网络请求也由 Worker 自身完成，不受前台限制。
+ * 每日推送调度器：每次只保存一个 OneTimeWorkRequest，由 Worker 续排下一次。
+ * WorkManager 负责持久化与开机恢复；本地整点由 Calendar 按当时时区重新计算。
  */
 object DailyPushScheduler {
 
-    /** WorkManager 唯一任务名 */
     private const val WORK_NAME = "daily_outfit_push"
+    private const val INTERNAL_PREFS = "internal_state"
+    private const val ONE_TIME_CHAIN_MIGRATED = "one_time_chain_migrated"
 
-    /** 周期：每 24 小时一次 */
-    private const val PERIOD_DAYS = 1L
+    /** 一次性取消旧 24 小时周期任务，并按现有设置建立新链；失败则下次启动重试。 */
+    fun migrateLegacyScheduleIfNeeded(context: Context, enabled: Boolean, pushHour: Int) {
+        val state = context.getSharedPreferences(INTERNAL_PREFS, Context.MODE_PRIVATE)
+        if (state.getBoolean(ONE_TIME_CHAIN_MIGRATED, false)) return
+        if (enabled) schedule(context, pushHour) else cancel(context)
+        // commit 在 IO 协程中执行；落盘失败不能错误跳过下一次迁移。
+        state.edit().putBoolean(ONE_TIME_CHAIN_MIGRATED, true).commit()
+    }
+
+    /** 用户开启推送或修改时刻：取消旧链并从新的本地整点重新开始。 */
+    fun schedule(context: Context, pushHour: Int) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request(pushHour)
+        )
+    }
 
     /**
-     * 注册（或按新的初始延迟对齐）每日推送任务。
-     * 使用 CANCEL_AND_REENQUEUE：修改推送时刻后以新时刻重新起算周期。
-     * 幂等：重复调用只会对齐时刻，不产生重复任务。
+     * 当前 Worker 完成后续排。
+     *
+     * 必须使用 APPEND_OR_REPLACE 而不是 REPLACE：续排时当前 Worker 仍在 RUNNING，
+     * REPLACE 会取消并删除包含自己的整条链。APPEND_OR_REPLACE 会等当前 Worker 返回后
+     * 再执行下一次，并在前置失败/取消时另起新链；这里不调用任何 cancel 方法。
      */
-    fun ensureScheduled(context: Context, pushHour: Int) {
-        val request = PeriodicWorkRequestBuilder<DailyOutfitWorker>(PERIOD_DAYS, TimeUnit.DAYS)
+    fun reschedule(context: Context, pushHour: Int) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            WORK_NAME,
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            request(pushHour)
+        )
+    }
+
+    /** 用户关闭推送时由设置入口取消；Worker 续排永不调用此方法。 */
+    fun cancel(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+    }
+
+    /** 保留可注入 Calendar 的纯 JVM 测试入口。 */
+    fun initialDelayMillis(pushHour: Int, now: Calendar = Calendar.getInstance()): Long =
+        DailyPushPolicy.initialDelayMillis(pushHour, now)
+
+    private fun request(pushHour: Int): OneTimeWorkRequest =
+        OneTimeWorkRequestBuilder<DailyOutfitWorker>()
             .setInitialDelay(initialDelayMillis(pushHour), TimeUnit.MILLISECONDS)
             .setConstraints(
                 Constraints.Builder()
@@ -36,32 +71,4 @@ object DailyPushScheduler {
                     .build()
             )
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            WORK_NAME,
-            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
-            request
-        )
-    }
-
-    /** 取消每日推送任务 */
-    fun cancel(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
-    }
-
-    /**
-     * 计算距下一个「今日/明日 pushHour 点整」的毫秒数。
-     * 时刻已过（或就是现在）则顺延到明天，保证首次触发即对齐用户设定时刻。
-     */
-    fun initialDelayMillis(pushHour: Int, now: Calendar = Calendar.getInstance()): Long {
-        val next = (now.clone() as Calendar).apply {
-            set(Calendar.HOUR_OF_DAY, pushHour.coerceIn(0, 23))
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= now.timeInMillis) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
-        }
-        return next.timeInMillis - now.timeInMillis
-    }
 }

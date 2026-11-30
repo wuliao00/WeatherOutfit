@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jianyi.outfit.data.GeoPoint
 import com.jianyi.outfit.data.HighFrameRateApi
@@ -92,9 +93,8 @@ class AndroidLocationProvider(
 /**
  * 通知授权。
  *
- * Android 13 之前没有运行时通知权限（装了就能发），所以 hasPermission 在非 TIRAMISU
- * 直接返回 true —— 设置页因此可以无脑写「requestPermission { granted -> setDailyPush(granted) }」，
- * 不必再自己抄一遍版本号判断。
+ * 所有版本都检查系统通知总开关；Android 13 起再叠加 POST_NOTIFICATIONS 运行时授权。
+ * 因此设置页不必自己抄版本号判断。
  */
 class AndroidNotificationGate(
     private val context: Context,
@@ -104,9 +104,12 @@ class AndroidNotificationGate(
     private val needsRuntimeGrant: Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    override fun hasPermission(): Boolean = !needsRuntimeGrant ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
+    override fun hasPermission(): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        return !needsRuntimeGrant ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+    }
 
     override fun requestPermission(onResult: (Boolean) -> Unit) {
         if (hasPermission()) {

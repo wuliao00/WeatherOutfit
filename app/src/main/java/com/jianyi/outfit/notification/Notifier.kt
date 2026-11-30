@@ -2,8 +2,11 @@ package com.jianyi.outfit.notification
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.jianyi.outfit.MainActivity
 import com.jianyi.outfit.R
 
 /**
@@ -48,6 +51,7 @@ object Notifier {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(contentIntent(context, NOTIFY_ID_DAILY))
             .setAutoCancel(true)
             .build()
         notify(context, NOTIFY_ID_DAILY, notification)
@@ -61,9 +65,23 @@ object Notifier {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(contentIntent(context, NOTIFY_ID_ALERT))
             .setAutoCancel(true)
             .build()
         notify(context, NOTIFY_ID_ALERT, notification)
+    }
+
+    private fun contentIntent(context: Context, requestCode: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            // 已有任务时回到现有 MainActivity，避免通知点击堆叠多个页面。
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun notify(context: Context, id: Int, notification: android.app.Notification) {

@@ -10,6 +10,7 @@ import com.jianyi.outfit.data.model.Horoscope
 import com.jianyi.outfit.data.model.LifeIndex
 import com.jianyi.outfit.data.model.OutfitRecommendation
 import com.jianyi.outfit.data.model.UserPreferences
+import com.jianyi.outfit.data.model.WeatherDataSource
 import com.jianyi.outfit.data.model.WeatherNow
 import com.jianyi.outfit.data.repository.RateLimitedException
 import com.jianyi.outfit.engine.AlmanacEngine
@@ -26,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -37,6 +40,10 @@ data class HomeUiState(
     val isLoading: Boolean = false,        // 首次加载
     val isRefreshing: Boolean = false,     // 下拉/点击刷新
     val weather: WeatherNow? = null,
+    /** 当前展示天气的来源；没有天气时为 null，避免启动页误报缓存状态 */
+    val weatherSource: WeatherDataSource? = null,
+    /** 当前展示天气写入缓存的毫秒时间戳；网络直出数据没有缓存时间 */
+    val weatherCachedAt: Long? = null,
     val recommendation: OutfitRecommendation? = null,
     val lifeIndices: List<LifeIndex> = emptyList(),
     /** 7 日预报，接口按省/市提供；经纬度定位拿不到时为空 */
@@ -94,6 +101,18 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
     /** 已加载的数据源 key（与仓库缓存 key 同构），防止 Flow 重放触发重复请求；详情页复用其读缓存 */
     private var loadedKey: String? = null
 
+    /** 定位 + 天气请求；切城市/刷新时整链取消，收集 currentCity 的协程不被定位挂起 */
+    private var weatherJob: Job? = null
+
+    /** 当前天气请求对应的预报请求 */
+    private var forecastJob: Job? = null
+
+    /** 每次定位或天气加载递增；所有成功、失败、预报提交都必须属于当前代 */
+    private var generation = 0L
+
+    /** 已通知的预警按代次去重；过期缓存只在页面展示，不发系统通知 */
+    private val notifiedAlarms = mutableSetOf<String>()
+
     /** 详情页跳转用的天气缓存 key（与 loadedKey 同步，UI 层经导航参数传递） */
     val currentCacheKey: String? get() = loadedKey
 
@@ -133,13 +152,13 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                     // 去重：仅首次 null 触发定位链，后续 null 发射（其他行变更）不再重复请求
                     if (!autoResolved) {
                         autoResolved = true
-                        resolveAutoLocation(force = false)
+                        startAutoLocation(force = false)
                     }
                 } else {
                     autoResolved = false
                     val key = "addr|${city.province}|${city.city}"
                     if (key != loadedKey) {
-                        load(key, LocationSource.MANUAL) {
+                        startLoad(key, LocationSource.MANUAL) {
                             deps.weatherRepository.byAddress(city.province, city.city)
                         }
                     }
@@ -190,17 +209,27 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
      * 自动定位链（无手动选择城市时）：GPS 优先 → IP 兜底 → 都失败提示手动选择。
      * GPS 仅在权限已授予时静默尝试，未授权不弹窗打扰，直接走 IP。
      */
-    private suspend fun resolveAutoLocation(force: Boolean) {
+    private suspend fun resolveAutoLocation(force: Boolean, token: Long) {
         if (deps.locationProvider.hasPermission()) {
             val location = deps.locationProvider.lastKnown()
+            if (token != generation) throw CancellationException("已切换到更新地点")
             if (location != null) {
-                load(formatGeoKey(location.latitude, location.longitude), LocationSource.GPS) {
+                load(
+                    formatGeoKey(location.latitude, location.longitude),
+                    LocationSource.GPS,
+                    token
+                ) {
                     deps.weatherRepository.byLatLon(location.latitude, location.longitude, force)
                 }
                 return
             }
         }
-        load(IP_KEY, LocationSource.IP) { deps.weatherRepository.byIp(force = force) }
+        load(IP_KEY, LocationSource.IP, token) { deps.weatherRepository.byIp(force = force) }
+    }
+
+    /** 自动定位与天气同属于一次可取消请求，后续城市发射不会被挂起的定位阻塞 */
+    private fun startAutoLocation(force: Boolean) {
+        beginRequest { token -> resolveAutoLocation(force, token) }
     }
 
     /** 下拉/点击刷新：10 秒节流后跳过缓存强制走网络 */
@@ -220,15 +249,19 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
     /** 强制走网络重新加载（手动刷新 / 限流自动重试共用） */
     private fun forceReload() {
         lastRequestAt = currentTimeMillis()
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, error = null, rateLimitRetryIn = null) }
+        // 在挂起读取 currentCity 之前先作废旧请求；读取期间切城也会由收集器再次作废旧代。
+        beginRequest { token ->
+            _uiState.updateIfCurrent(token) {
+                it.copy(isRefreshing = true, error = null, rateLimitRetryIn = null)
+            }
             val city = deps.currentCity.first()
+            if (token != generation) return@beginRequest
             if (city != null) {
-                load("addr|${city.province}|${city.city}", LocationSource.MANUAL) {
+                load("addr|${city.province}|${city.city}", LocationSource.MANUAL, token) {
                     deps.weatherRepository.byAddress(city.province, city.city, force = true)
                 }
             } else {
-                resolveAutoLocation(force = true)
+                resolveAutoLocation(force = true, token = token)
             }
         }
     }
@@ -237,14 +270,19 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
     fun locateByGps() {
         if (_uiState.value.isRefreshing) return
         if (!throttleCheck()) return
-        viewModelScope.launch {
+        beginRequest { token ->
             val location = deps.locationProvider.lastKnown()
+            if (token != generation) return@beginRequest
             if (location == null) {
-                _uiState.update {
-                    it.copy(message = "定位失败，请确认系统定位已开启，或点击城市名手动搜索")
+                _uiState.updateIfCurrent(token) {
+                    it.copy(isRefreshing = false, message = "定位失败，请确认系统定位已开启，或点击城市名手动搜索")
                 }
             } else {
-                load(formatGeoKey(location.latitude, location.longitude), LocationSource.GPS) {
+                load(
+                    formatGeoKey(location.latitude, location.longitude),
+                    LocationSource.GPS,
+                    token
+                ) {
                     deps.weatherRepository.byLatLon(location.latitude, location.longitude, force = true)
                 }
             }
@@ -278,20 +316,66 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
         _uiState.update { it.copy(message = null) }
     }
 
-    /** 统一加载入口 */
-    private suspend fun load(key: String, source: LocationSource, fetch: suspend () -> Result<WeatherNow>) {
-        if (_uiState.value.weather == null) {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+    /**
+     * 开启新一代请求并同时取消定位/天气与预报。
+     * generation 是提交结果的硬校验：即使仓库实现不响应取消，旧代也无法提交。
+     */
+    private fun beginRequest(request: suspend (Long) -> Unit) {
+        val token = ++generation
+        weatherJob?.cancel()
+        forecastJob?.cancel()
+        weatherJob = viewModelScope.launch { request(token) }
+    }
+
+    private fun startLoad(key: String, source: LocationSource, fetch: suspend () -> Result<WeatherNow>) {
+        beginRequest { token -> load(key, source, token, fetch) }
+    }
+
+    private inline fun MutableStateFlow<HomeUiState>.updateIfCurrent(
+        token: Long,
+        crossinline transform: (HomeUiState) -> HomeUiState
+    ) {
+        if (token != generation) return
+        update { state -> if (token == generation) transform(state) else state }
+    }
+
+    /** 统一加载入口；定位、天气、错误状态都受同一个 generation 保护 */
+    private suspend fun load(
+        key: String,
+        source: LocationSource,
+        token: Long,
+        fetch: suspend () -> Result<WeatherNow>
+    ) {
+        if (token != generation) return
+        val refreshing = _uiState.value.isRefreshing
+        _uiState.updateIfCurrent(token) {
+            it.copy(
+                isLoading = it.weather == null && !refreshing,
+                isRefreshing = refreshing,
+                forecast = emptyList(),
+                forecastNote = null,
+                error = null
+            )
         }
-        fetch().fold(
+        val result = try {
+            fetch()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+        result.fold(
             onSuccess = { weather ->
+                if (token != generation) return@fold
                 loadedKey = key
                 rateLimitAutoRetried = false
-                _uiState.update { state ->
+                _uiState.updateIfCurrent(token) { state ->
                     state.copy(
                         isLoading = false,
                         isRefreshing = false,
                         weather = weather,
+                        weatherSource = weather.source,
+                        weatherCachedAt = weather.cachedAt,
                         error = null,
                         rateLimitRetryIn = null,
                         locationSource = source,
@@ -299,32 +383,34 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                         lifeIndices = LifeIndexEngine.compute(weather, state.prefs)
                     )
                 }
+                if (token != generation) return@fold
                 // 实况到手才可能选景，所以换景必须挂在这里而不是页面里
                 notifyScenery(weather)
-                loadForecast(weather)
-                notifyExtremeWeatherIfNeeded(weather)
+                loadForecast(weather, token)
+                notifyExtremeWeatherIfNeeded(weather, token)
             },
             onFailure = { e ->
+                if (token != generation || e is CancellationException) return@fold
                 loadedKey = key
                 val hasContent = _uiState.value.weather != null
                 if (e is RateLimitedException) {
                     when {
                         // 屏上已有数据：不打断浏览，Snackbar 说明即可
-                        hasContent -> _uiState.update {
+                        hasContent -> _uiState.updateIfCurrent(token) {
                             it.copy(
                                 isLoading = false, isRefreshing = false,
                                 message = "接口繁忙，当前展示的是缓存数据，稍后可下拉刷新"
                             )
                         }
                         // 首次限流失败：展示倒计时卡片，到点自动重试一次
-                        !rateLimitAutoRetried -> _uiState.update {
+                        !rateLimitAutoRetried -> _uiState.updateIfCurrent(token) {
                             it.copy(
                                 isLoading = false, isRefreshing = false, error = null,
                                 rateLimitRetryIn = e.retryAfterSec.coerceIn(5, 60)
                             )
                         }
                         // 自动重试已用过：卡片转为手动重试模式
-                        else -> _uiState.update {
+                        else -> _uiState.updateIfCurrent(token) {
                             it.copy(
                                 isLoading = false, isRefreshing = false, error = null,
                                 rateLimitRetryIn = 0
@@ -333,7 +419,7 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                     }
                 } else {
                     val text = e.message ?: "天气加载失败，请下拉重试，或点击城市名手动选择城市"
-                    _uiState.update { state ->
+                    _uiState.updateIfCurrent(token) { state ->
                         if (hasContent) {
                             // 屏上已有数据时错误降级为 Snackbar，避免误伤正在浏览的内容
                             state.copy(isLoading = false, isRefreshing = false, message = text)
@@ -364,9 +450,11 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
      * 接口只在「省 + 市」维度提供逐日数据，经纬度端点拿不到省份，
      * 这种情况下不猜、也不静默留空，而是把原因写在卡片上。
      */
-    private fun loadForecast(weather: WeatherNow) {
+    private fun loadForecast(weather: WeatherNow, token: Long) {
+        if (token != generation) return
+        forecastJob?.cancel()
         if (weather.province.isBlank()) {
-            _uiState.update {
+            _uiState.updateIfCurrent(token) {
                 it.copy(
                     forecast = emptyList(),
                     forecastNote = "当前为经纬度定位，数据源不提供该地逐日预报"
@@ -374,10 +462,17 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
             }
             return
         }
-        viewModelScope.launch {
-            deps.weatherRepository.forecast(weather.province, weather.city).fold(
+        forecastJob = viewModelScope.launch {
+            val result = try {
+                deps.weatherRepository.forecast(weather.province, weather.city)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+            result.fold(
                 onSuccess = { days ->
-                    _uiState.update {
+                    _uiState.updateIfCurrent(token) {
                         it.copy(
                             forecast = days,
                             forecastNote = if (days.isEmpty()) {
@@ -387,7 +482,8 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                     }
                 },
                 onFailure = { e ->
-                    _uiState.update { it.copy(forecastNote = friendly(e.message)) }
+                    if (e is CancellationException) return@fold
+                    _uiState.updateIfCurrent(token) { it.copy(forecastNote = friendly(e.message)) }
                 }
             )
         }
@@ -411,11 +507,14 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
         }
     }
 
-    /** 极端天气预警开关开启时，收到预警立即通知 */
-    private suspend fun notifyExtremeWeatherIfNeeded(weather: WeatherNow) {
+    /** 在线/新鲜缓存可通知；过期缓存只展示页面预警，绝不重复发系统通知 */
+    private suspend fun notifyExtremeWeatherIfNeeded(weather: WeatherNow, token: Long) {
+        if (weather.source == WeatherDataSource.STALE_CACHE) return
         val prefs = deps.settingsRepository.preferences.first()
+        if (token != generation) return
         val alarm = weather.alarms.firstOrNull() ?: return
-        if (prefs.extremeAlertEnabled) {
+        val alarmKey = "${alarm.title}|${alarm.effective}"
+        if (prefs.extremeAlertEnabled && notifiedAlarms.add(alarmKey)) {
             deps.extremeAlerter.show(
                 title = alarm.title,
                 text = "生效时间：${alarm.effective.ifBlank { "见官方信息" }}"

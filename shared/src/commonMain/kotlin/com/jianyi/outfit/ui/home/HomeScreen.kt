@@ -85,6 +85,7 @@ import com.jianyi.outfit.data.model.AlmanacDay
 import com.jianyi.outfit.data.model.HistoricalEvent
 import com.jianyi.outfit.data.model.Horoscope
 import com.jianyi.outfit.data.model.TempUnit
+import com.jianyi.outfit.data.model.WeatherDataSource
 import com.jianyi.outfit.data.model.WeatherNow
 import com.jianyi.outfit.ui.components.ErrorPanel
 import com.jianyi.outfit.ui.components.LoadingPanel
@@ -101,6 +102,7 @@ import com.jianyi.outfit.ui.theme.HighTempOrange
 import com.jianyi.outfit.ui.theme.LocalScenery
 import com.jianyi.outfit.ui.theme.LowTempBlue
 import com.jianyi.outfit.data.LocalAppDependencies
+import com.jianyi.outfit.platform.localDateHourText
 import com.jianyi.outfit.ui.theme.MotionSpecs
 import com.jianyi.outfit.util.Formatters
 import kotlinx.coroutines.delay
@@ -413,6 +415,34 @@ private fun Modifier.spinWhileLoading(): Modifier {
 /* ============ 正文 ============ */
 
 @Composable
+private fun StaleCacheNotice(cachedAt: Long?, dark: Boolean) {
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = GlassShapes.inner,
+        emphasis = GlassEmphasis.ULTRA_THIN,
+        dark = dark,
+        scrim = HighTempOrange.copy(alpha = 0.14f),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp, 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Filled.WarningAmber,
+                contentDescription = null,
+                tint = HighTempOrange,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(Modifier.width(9.dp))
+            Text(
+                text = "网络不可用或接口繁忙，正在展示过期缓存" +
+                    (cachedAt?.let { " · 缓存于 ${localDateHourText(it / 1000)}" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
 private fun HomeContent(
     state: HomeUiState,
     almanac: AlmanacDay?,
@@ -472,6 +502,11 @@ private fun HomeContent(
                 )
             }
         }
+    }
+
+    // ===== 过期缓存持续提示：保留在当前地点天气旁，不用会消失的 Snackbar 代替 =====
+    if (state.weatherSource == WeatherDataSource.STALE_CACHE) {
+        StaleCacheNotice(cachedAt = state.weatherCachedAt, dark = dark)
     }
 
     // ===== Hero：天气图标 + 大号温度 =====

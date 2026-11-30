@@ -4,8 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jianyi.outfit.data.AppDependencies
 import com.jianyi.outfit.data.local.entity.CityEntity
+import com.jianyi.outfit.data.model.WeatherDataSource
 import com.jianyi.outfit.data.repository.RateLimitedException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -19,8 +23,7 @@ data class CityUiState(
     val locating: Boolean = false,
     val error: String? = null,
     val savedCities: List<CityEntity> = emptyList(),
-    val currentCity: CityEntity? = null,
-    val finished: Boolean = false    // 切换成功后通知 UI 返回首页
+    val currentCity: CityEntity? = null
 )
 
 /**
@@ -36,6 +39,22 @@ data class CityUiState(
 class CityViewModel(private val deps: AppDependencies) : ViewModel() {
     private val _uiState = MutableStateFlow(CityUiState())
     val uiState: StateFlow<CityUiState> = _uiState.asStateFlow()
+
+    /** 成功切换后仅当前页面收集一次；没有 replay，iOS 再次进入不会立即退出 */
+    sealed interface Event {
+        data object NavigateHome : Event
+    }
+
+    private val pendingEvent = MutableStateFlow<Event?>(null)
+
+    /** 每个事件只消费一次；getAndUpdate 保证并发页面也不会重复导航。 */
+    val events: Flow<Event> = pendingEvent.mapNotNull { event ->
+        if (event == null) null else pendingEvent.getAndUpdate { null } ?: event
+    }
+
+    private fun navigateHome() {
+        pendingEvent.value = Event.NavigateHome
+    }
 
     companion object {
         /** 省份短名列表（接口约定 sheng 参数不带“省/市”后缀） */
@@ -69,7 +88,7 @@ class CityViewModel(private val deps: AppDependencies) : ViewModel() {
         _uiState.update { it.copy(cityInput = text) }
     }
 
-    /** 地址搜索：查询成功即保存为历史城市并设为当前城市 */
+    /** 地址搜索：仅在线验证成功才保存并退出，缓存快照不能冒充在线验证 */
     fun search() {
         val current = _uiState.value
         if (current.searching) return
@@ -82,12 +101,22 @@ class CityViewModel(private val deps: AppDependencies) : ViewModel() {
             _uiState.update { it.copy(searching = true, error = null) }
             deps.weatherRepository.byAddress(current.province, city, force = true).fold(
                 onSuccess = { weather ->
-                    deps.cityRepository.switchTo(
-                        province = weather.province.ifBlank { current.province },
-                        city = weather.city,
-                        source = "search"
-                    )
-                    _uiState.update { it.copy(searching = false, finished = true) }
+                    if (weather.source != WeatherDataSource.NETWORK) {
+                        val reason = if (weather.source == WeatherDataSource.STALE_CACHE) {
+                            "网络不可用或接口繁忙，仅找到过期缓存，未能在线验证该城市；请联网后重试"
+                        } else {
+                            "当前命中有效缓存，未完成在线验证；请刷新网络后重试"
+                        }
+                        _uiState.update { it.copy(searching = false, error = reason) }
+                    } else {
+                        deps.cityRepository.switchTo(
+                            province = weather.province.ifBlank { current.province },
+                            city = weather.city,
+                            source = "search"
+                        )
+                        _uiState.update { it.copy(searching = false) }
+                        navigateHome()
+                    }
                 },
                 onFailure = { e ->
                     _uiState.update {
@@ -115,6 +144,12 @@ class CityViewModel(private val deps: AppDependencies) : ViewModel() {
             }
             deps.weatherRepository.byLatLon(location.latitude, location.longitude).fold(
                 onSuccess = { weather ->
+                    if (weather.source != WeatherDataSource.NETWORK) {
+                        _uiState.update {
+                            it.copy(locating = false, error = "网络不可用或接口繁忙，未能在线验证定位；请联网后重试")
+                        }
+                        return@fold
+                    }
                     if (weather.province.isNotBlank()) {
                         deps.cityRepository.switchTo(
                             province = weather.province,
@@ -126,7 +161,8 @@ class CityViewModel(private val deps: AppDependencies) : ViewModel() {
                         // 清除手选城市，让首页走「GPS 优先」自动定位链
                         deps.cityRepository.clearCurrentSelection()
                     }
-                    _uiState.update { it.copy(locating = false, finished = true) }
+                    _uiState.update { it.copy(locating = false) }
+                    navigateHome()
                 },
                 onFailure = { e ->
                     _uiState.update {
@@ -157,7 +193,7 @@ class CityViewModel(private val deps: AppDependencies) : ViewModel() {
     fun selectCity(city: CityEntity) {
         viewModelScope.launch {
             deps.cityRepository.switchTo(city.province, city.city, city.source)
-            _uiState.update { it.copy(finished = true) }
+            navigateHome()
         }
     }
 

@@ -29,10 +29,19 @@ data class WeatherNow(
     val visibilityM: Int? = null,   // 能见度（米）
     val cloudCover: Int? = null,    // 云量（%）
     val sunriseAt: Long? = null,    // 日出时间戳（秒）
-    val sunsetAt: Long? = null      // 日落时间戳（秒）
+    val sunsetAt: Long? = null,     // 日落时间戳（秒）
+    val source: WeatherDataSource = WeatherDataSource.NETWORK,
+    val cachedAt: Long? = null    // 缓存实体的写入时间；网络数据为 null
 ) {
     /** 首页展示用的定位描述 */
     val locationText: String get() = if (province.isNotBlank()) "$province·$city" else city
+}
+
+/** 天气实况的来源；断网或限流时使用过期缓存。 */
+enum class WeatherDataSource {
+    NETWORK,
+    FRESH_CACHE,
+    STALE_CACHE
 }
 
 /** 气象预警（台风/暴雨/高温等） */

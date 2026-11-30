@@ -35,13 +35,14 @@ class WeatherOutfitApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         container = AppContainer(this)
         Notifier.ensureChannels(this)
-        // 自愈对齐：WorkManager 任务已持久化，此处仅在开关开启时
-        // 按 DataStore 最新设定重新对齐推送时刻（幂等，不产生重复任务）
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        // 只在版本升级时迁移旧周期任务；正常运行不再取消或重排持久化任务。
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val prefs = container.settingsRepository.preferences.first()
-            if (prefs.dailyPushEnabled) {
-                DailyPushScheduler.ensureScheduled(this@WeatherOutfitApp, prefs.dailyPushHour)
-            }
+            DailyPushScheduler.migrateLegacyScheduleIfNeeded(
+                this@WeatherOutfitApp,
+                enabled = prefs.dailyPushEnabled,
+                pushHour = prefs.dailyPushHour
+            )
         }
     }
 }

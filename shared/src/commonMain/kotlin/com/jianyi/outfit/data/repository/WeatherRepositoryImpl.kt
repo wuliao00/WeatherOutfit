@@ -4,9 +4,11 @@ import com.jianyi.outfit.data.local.dao.WeatherCacheDao
 import com.jianyi.outfit.data.local.entity.WeatherCacheEntity
 import com.jianyi.outfit.data.model.ForecastDay
 import com.jianyi.outfit.data.model.WeatherAlarm
+import com.jianyi.outfit.data.model.WeatherDataSource
 import com.jianyi.outfit.data.model.WeatherNow
 import com.jianyi.outfit.data.remote.DEFAULT_BASE_URL
 import com.jianyi.outfit.data.remote.LatLonWeatherResponse
+import com.jianyi.outfit.data.remote.WeatherApi
 import com.jianyi.outfit.data.remote.WeatherApiClient
 import com.jianyi.outfit.data.remote.WeatherCacheCodec
 import com.jianyi.outfit.data.remote.WeatherEnvelope
@@ -17,6 +19,7 @@ import com.jianyi.outfit.platform.currentHourOfDay
 import com.jianyi.outfit.platform.formatGeoKey
 import com.jianyi.outfit.platform.hourOfDayFromEpochSeconds
 import com.jianyi.outfit.platform.localDateHourText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -42,7 +45,7 @@ class WeatherRepositoryImpl(
     private val defaultApiId: String,
     private val defaultApiKey: String,
     private val defaultApiUrl: String = DEFAULT_BASE_URL,
-    private val apiFactory: (String) -> WeatherApiClient = { WeatherApiClient(it) }
+    private val apiFactory: (String) -> WeatherApi = { WeatherApiClient(it) }
 ) : WeatherRepository {
 
     companion object {
@@ -73,11 +76,11 @@ class WeatherRepositoryImpl(
      * 每个客户端底下各有一套连接池与线程，泄漏是静默的。
      * 锁只圈住取/建这一步，网络请求本身在锁外。
      */
-    private val apiCache = mutableMapOf<String, WeatherApiClient>()
+    private val apiCache = mutableMapOf<String, WeatherApi>()
     private val apiCacheLock = Mutex()
 
     /** 解析当前生效凭证（用户配置优先）并取对应服务 */
-    private suspend fun apiContext(): Pair<WeatherApiClient, ApiCredentials> {
+    private suspend fun apiContext(): Pair<WeatherApi, ApiCredentials> {
         val resolved = credentials.first().resolve(
             defaultId = defaultApiId,
             defaultKey = defaultApiKey,
@@ -108,11 +111,17 @@ class WeatherRepositoryImpl(
         }
     }
 
-    override suspend fun forecast(province: String, city: String): Result<List<ForecastDay>> = runCatching {
-        val (api, creds) = apiContext()
-        val response = api.queryByAddress(creds.id, creds.key, province, city, day = 7, hourType = 1)
-        if (!response.isSuccess) throw ApiException(response.msg ?: "预报查询失败")
-        response.toForecast()
+    override suspend fun forecast(province: String, city: String): Result<List<ForecastDay>> {
+        return try {
+            val (api, creds) = apiContext()
+            val response = api.queryByAddress(creds.id, creds.key, province, city, day = 7, hourType = 1)
+            if (!response.isSuccess) throw ApiException(response.msg ?: "预报查询失败")
+            Result.success(response.toForecast())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     override suspend fun cachedWeather(cacheKey: String): WeatherNow? =
@@ -130,66 +139,133 @@ class WeatherRepositoryImpl(
         tag: String?,
         networkCall: suspend () -> T
     ): Result<WeatherNow> {
-        // 1. 命中未过期缓存，直接使用
         if (!force) {
             readCache(cacheKey, ignoreTtl = false)?.let { return Result.success(it) }
         }
 
-        // 2. 发起网络请求（限流时按接口建议秒数退避重试一次）
-        return try {
-            var response = networkCall()
-            if (!response.isSuccess && isRateLimited(response.msg)) {
-                val waitSec = response.s?.coerceIn(1L, RATE_LIMIT_RETRY_CAP_SEC) ?: 6L
-                delay((waitSec + 1) * 1000L)
-                response = networkCall()
-            }
-            if (!response.isSuccess) {
-                if (isRateLimited(response.msg)) {
-                    // 限流：先回退过期缓存（该城市曾查询过则可继续使用），无缓存再报限流错误
-                    readCache(cacheKey, ignoreTtl = true)?.let { return Result.success(it) }
-                    Result.failure(
-                        RateLimitedException(
-                            "接口调用频次受限（公共凭证共享额度），请稍后重试",
-                            response.s?.toInt() ?: 30
-                        )
-                    )
-                } else {
-                    Result.failure(ApiException(response.msg ?: "天气查询失败（code=${response.code}）"))
-                }
-            } else {
-                // 成功后写入缓存并顺手清理过期项（经纬度响应带类型标记，回读时按标记选择 DTO）
-                val payload = WeatherCacheCodec.encode(response, tag)
-                cacheDao.put(
-                    WeatherCacheEntity(cacheKey, payload, currentTimeMillis())
-                )
-                runCatching { cacheDao.deleteStale(currentTimeMillis() - CACHE_RETENTION_MS) }
-                Result.success(response.toWeather())
-            }
+        val response: T
+        try {
+            response = fetchNetwork(networkCall)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            // 3. 网络异常时回退到过期缓存，保证弱网可用
-            readCache(cacheKey, ignoreTtl = true)
-                ?.let { Result.success(it) }
-                ?: Result.failure(e)
+            return staleCacheOrFailure(cacheKey, e)
         }
+
+        if (!response.isSuccess) {
+            return if (isRateLimited(response.msg)) {
+                staleCacheOrFailure(
+                    cacheKey,
+                    RateLimitedException(
+                        "接口调用频次受限（公共凭证共享额度），请稍后重试",
+                        response.s?.toInt() ?: 30
+                    )
+                )
+            } else {
+                Result.failure(ApiException(response.msg ?: "天气查询失败（code=${response.code}）"))
+            }
+        }
+
+        val weather = try {
+            response.toWeather()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return staleCacheOrFailure(cacheKey, e)
+        }
+
+        // 持久化是尽力而为：写库或清理失败都不能让刚获取的有效网络数据丢失。
+        try {
+            val now = currentTimeMillis()
+            val payload = WeatherCacheCodec.encode(response, tag)
+            cacheDao.put(WeatherCacheEntity(cacheKey, payload, now))
+            try {
+                cacheDao.deleteStale(now - CACHE_RETENTION_MS)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        return Result.success(weather)
     }
 
-    /** 读取并解析缓存；ignoreTtl = true 时忽略 30 分钟有效期 */
-    private suspend fun readCache(cacheKey: String, ignoreTtl: Boolean): WeatherNow? {
-        val cached = cacheDao.get(cacheKey) ?: return null
-        val fresh = currentTimeMillis() - cached.cachedAt < CACHE_TTL_MS
+    /** 仅处理网络阶段；调用方单独处理缓存读写，避免数据库异常被误判为断网。 */
+    private suspend fun <T : WeatherEnvelope> fetchNetwork(networkCall: suspend () -> T): T {
+        var response = networkCall()
+        if (!response.isSuccess && isRateLimited(response.msg)) {
+            val waitSec = response.s?.coerceIn(1L, RATE_LIMIT_RETRY_CAP_SEC) ?: 6L
+            delay((waitSec + 1) * 1000L)
+            response = networkCall()
+        }
+        return response
+    }
+
+    private suspend fun staleCacheOrFailure(cacheKey: String, error: Exception): Result<WeatherNow> =
+        readCache(cacheKey, ignoreTtl = true, forceStale = true)?.let { Result.success(it) }
+            ?: Result.failure(error)
+
+    /** 读取并解析缓存；ignoreTtl = true 时忽略 30 分钟有效期，取消始终向上传播。 */
+    private suspend fun readCache(
+        cacheKey: String,
+        ignoreTtl: Boolean,
+        forceStale: Boolean = false
+    ): WeatherNow? {
+        val cached = try {
+            cacheDao.get(cacheKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        // 未来时间戳或时钟回拨不能视为新鲜缓存；否则旧数据可能永久挡住网络请求。
+        val age = currentTimeMillis() - cached.cachedAt
+        val fresh = age in 0 until CACHE_TTL_MS
         if (!fresh && !ignoreTtl) return null
-        // 编解码（含「按 type 判别该用哪个 DTO」）在 shared 的 WeatherCacheCodec 里，
-        // 那边有单测钉住格式；这里只负责"解不开就当没有缓存"。
-        return WeatherCacheCodec.decode(cached.payloadJson)
-            ?.takeIf { it.isSuccess }
-            ?.toWeather()
+        val response = WeatherCacheCodec.decode(cached.payloadJson)?.takeIf { it.isSuccess } ?: return null
+        val weather = try {
+            response.toWeather()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        return weather.copy(
+            source = if (fresh && !forceStale) WeatherDataSource.FRESH_CACHE else WeatherDataSource.STALE_CACHE,
+            cachedAt = cached.cachedAt
+        )
     }
 
-    /** 按响应实际类型转换为领域模型 */
-    private fun WeatherEnvelope.toWeather(): WeatherNow = when (this) {
-        is LatLonWeatherResponse -> toDomain()
-        is WeatherResponse -> toDomain()
-        else -> throw IllegalStateException("未知响应类型")
+    /** 按响应实际类型转换为领域模型，拒绝缺字段的响应与损坏的缓存。 */
+    private fun WeatherEnvelope.toWeather(): WeatherNow {
+        // 先检查原始 DTO：toDomain 对缺失值有占位默认，不能让占位冒充有效天气。
+        val rawTemperature: Double
+        val rawCondition: String?
+        val rawCity: String?
+        when (this) {
+            is WeatherResponse -> {
+                rawTemperature = requireNotNull(nowinfo?.temperature ?: wd1?.toDoubleOrNull()) {
+                    "天气响应缺少气温"
+                }
+                rawCondition = weather1
+                rawCity = name ?: shi
+            }
+            is LatLonWeatherResponse -> {
+                rawTemperature = requireNotNull(temph ?: temp?.minus(273.15)) { "天气响应缺少气温" }
+                rawCondition = weather
+                rawCity = name
+            }
+            else -> throw IllegalStateException("未知响应类型")
+        }
+        require(rawTemperature.isFinite() && rawTemperature in -100.0..70.0) { "天气响应气温无效" }
+        require(!rawCondition.isNullOrBlank() && !rawCity.isNullOrBlank()) { "天气响应缺少天气或城市" }
+        return when (this) {
+            is WeatherResponse -> toDomain()
+            is LatLonWeatherResponse -> toDomain()
+            else -> throw IllegalStateException("未知响应类型")
+        }
     }
 }
 

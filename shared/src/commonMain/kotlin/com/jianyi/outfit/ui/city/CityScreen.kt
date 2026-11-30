@@ -89,7 +89,13 @@ fun CityScreen(
     val dark = scenery.dark || isSystemInDarkTheme()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(state.finished) { if (state.finished) onBack() }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                CityViewModel.Event.NavigateHome -> onBack()
+            }
+        }
+    }
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbarHostState.showSnackbar(it)
