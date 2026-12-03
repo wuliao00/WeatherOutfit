@@ -105,6 +105,66 @@ enum class Scenery(
         ground = Color(0xFF604937),
         accent = Color(0xFF8D643B),
         dark = true
+    ),
+    DESERT_DUSK(
+        key = "desert_dusk",
+        resId = Res.drawable.bg_desert_dusk,
+        label = "大漠落日",
+        poetic = "沙脊蜿蜒，暮色被风抹平",
+        sky = Color(0xFF8794B2),
+        ground = Color(0xFF83634F),
+        accent = Color(0xFFEBA174),
+        dark = false
+    ),
+    SEA_OF_CLOUDS(
+        key = "sea_of_clouds",
+        resId = Res.drawable.bg_sea_of_clouds,
+        label = "峰顶云海",
+        poetic = "云涛漫过峰顶，只余一线天光",
+        sky = Color(0xFFD1E0EB),
+        ground = Color(0xFF344048),
+        accent = Color(0xFF416477),
+        dark = false
+    ),
+    SPRING_MEADOW(
+        key = "spring_meadow",
+        resId = Res.drawable.bg_spring_meadow,
+        label = "春野晨雾",
+        poetic = "雾还没散，花已经开了",
+        sky = Color(0xFFC2CDE5),
+        ground = Color(0xFF536347),
+        accent = Color(0xFF9FB3D5),
+        dark = false
+    ),
+    LAVENDER_FIELD(
+        key = "lavender_field",
+        resId = Res.drawable.bg_lavender_field,
+        label = "薰衣草暮田",
+        poetic = "紫色一直铺到天边",
+        sky = Color(0xFFB59ED7),
+        ground = Color(0xFF261F34),
+        accent = Color(0xFF8980CA),
+        dark = true
+    ),
+    INK_MOUNTAINS(
+        key = "ink_mountains",
+        resId = Res.drawable.bg_ink_mountains,
+        label = "水墨江山",
+        poetic = "远山如黛，湖面替天空留白",
+        sky = Color(0xFFF6F3EF),
+        ground = Color(0xFF939F9E),
+        accent = Color(0xFF56777D),
+        dark = false
+    ),
+    BAMBOO_MIST(
+        key = "bamboo_mist",
+        resId = Res.drawable.bg_bamboo_mist,
+        label = "竹径听雨",
+        poetic = "石板路湿了，竹叶还在滴水",
+        sky = Color(0xFF607467),
+        ground = Color(0xFF414F49),
+        accent = Color(0xFF536C3F),
+        dark = true
     );
 
     companion object {

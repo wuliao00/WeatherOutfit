@@ -171,6 +171,13 @@ data class UserPreferences(
     val breathingEnabled: Boolean = true,
     /** 高帧率：向系统申请以最高刷新率档位渲染（帧率类别 API 需 Android 15+） */
     val highFrameRateEnabled: Boolean = true,
+    /** 天气氛围粒子：按真实天气在背景上叠雨/雪/星/流萤/飞花 */
+    val atmosphereEnabled: Boolean = true,
+    /* ---- 声音（默认全关：会出声的东西不该升级后凭空响起） ---- */
+    /** 背景音乐：随风景切换的轻音乐，循环播放 */
+    val musicEnabled: Boolean = false,
+    /** 音效：换景、下拉刷新、点击等轻量提示音 */
+    val soundEffectsEnabled: Boolean = false,
     /* ---- 今日三卡（黄历 / 历史上的今天 / 星座）---- */
     /** 今日三卡开关：默认全关。升级不该给用户凭空加出内容 */
     val almanacCardEnabled: Boolean = false,

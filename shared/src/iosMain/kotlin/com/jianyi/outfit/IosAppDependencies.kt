@@ -1,6 +1,7 @@
 package com.jianyi.outfit
 
 import com.jianyi.outfit.data.AppDependencies
+import com.jianyi.outfit.data.AudioController
 import com.jianyi.outfit.data.CitySelection
 import com.jianyi.outfit.data.ExtremeAlerter
 import com.jianyi.outfit.data.HighFrameRateApi
@@ -20,6 +21,7 @@ import com.jianyi.outfit.data.repository.SettingsRepository
 import com.jianyi.outfit.data.repository.SettingsRepositoryImpl
 import com.jianyi.outfit.data.repository.WeatherRepository
 import com.jianyi.outfit.data.repository.WeatherRepositoryImpl
+import com.jianyi.outfit.platform.IosAudioController
 import com.jianyi.outfit.platform.IosExtremeAlerter
 import com.jianyi.outfit.platform.IosHighFrameRate
 import com.jianyi.outfit.platform.IosLocationProvider
@@ -76,6 +78,9 @@ class IosAppDependencies : AppDependencies {
     override val highFrameRate: HighFrameRateApi = IosHighFrameRate
 
     override val sceneryController: SceneryController = SceneryController()
+
+    /** iOS 音频：当前为不出声的降级实现，理由见 IosAudioController */
+    override val audio: AudioController = IosAudioController()
 
     /** 与 Android 侧同一条映射：页面只要省市两个字段，不该感知 Room 的行类型 */
     override val currentCity: Flow<CitySelection?> =

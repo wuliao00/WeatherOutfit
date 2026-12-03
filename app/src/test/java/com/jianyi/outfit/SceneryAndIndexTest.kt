@@ -70,6 +70,16 @@ class SceneryAndIndexTest {
     }
 
     @Test
+    fun `只有不带雷的细雨才走竹径`() {
+        // 温和的小雨给竹径；雷阵雨是短时强降水，名字里有「阵雨」也不能算细雨
+        assertEquals(Scenery.BAMBOO_MIST, sceneryFor("小雨", temp = 20.0))
+        assertEquals(Scenery.BAMBOO_MIST, sceneryFor("阵雨", temp = 22.0))
+        assertEquals(Scenery.RAIN_HILLS, sceneryFor("雷阵雨", temp = 22.0))
+        // 细雨但很冷：竹径的青绿配不上寒意
+        assertEquals(Scenery.RAIN_HILLS, sceneryFor("小雨", temp = 5.0))
+    }
+
+    @Test
     fun `夜间一律星野`() {
         assertEquals(Scenery.NIGHT_STARS, sceneryFor("晴", hour = 22))
         assertEquals(Scenery.NIGHT_STARS, sceneryFor("晴", hour = 4))

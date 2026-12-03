@@ -148,6 +148,20 @@ class SettingsViewModel(private val deps: AppDependencies) : ViewModel() {
         viewModelScope.launch { deps.settingsRepository.setHighFrameRateEnabled(enabled) }
     }
 
+/* ============ 氛围与声音 ============ */
+
+    fun setAtmosphere(enabled: Boolean) {
+        viewModelScope.launch { deps.settingsRepository.setAtmosphereEnabled(enabled) }
+    }
+
+    fun setMusic(enabled: Boolean) {
+        viewModelScope.launch { deps.settingsRepository.setMusicEnabled(enabled) }
+    }
+
+    fun setSoundEffects(enabled: Boolean) {
+        viewModelScope.launch { deps.settingsRepository.setSoundEffectsEnabled(enabled) }
+    }
+
 /* ============ 今日信息 ============ */
 
     /**

@@ -45,6 +45,13 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(prefs) { controller.onPreferences(prefs) }
 
+            // 偏好是声音的唯一事实来源：开关怎么变，音频控制器就跟着怎么变。
+            // 直接赋值而不是各处各存一份，避免「设置页显示已关、音乐还在响」
+            LaunchedEffect(prefs.musicEnabled, prefs.soundEffectsEnabled) {
+                app.container.audio.musicOn = prefs.musicEnabled
+                app.container.audio.sfxOn = prefs.soundEffectsEnabled
+            }
+
             // 暗调风景会强制深色配色，状态栏图标必须跟着翻成亮色，
             // 否则夜里会出现「深灰图标压在深蓝天空上」这种看不清的组合。
             val dark = isSystemInDarkTheme() || controller.scenery.dark
@@ -62,6 +69,17 @@ class MainActivity : ComponentActivity() {
                 DisclaimerLayer(app)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as WeatherOutfitApp).container.audio.onResume()
+    }
+
+    override fun onStop() {
+        // 退到后台立刻停音乐：不在后台继续占用音频焦点和电量
+        (application as WeatherOutfitApp).container.audio.onPause()
+        super.onStop()
     }
 
     override fun onDestroy() {

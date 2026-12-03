@@ -22,7 +22,7 @@ object SceneryResolver {
      * @param tempC     当前气温（℃）
      * @param hour      24 小时制小时
      * @param windScale 蒲福风级
-     * @param month     1~12 月，用于秋季换装感
+     * @param month     1~12 月，用于季节换装感
      */
     fun pick(
         condition: String,
@@ -46,10 +46,25 @@ object SceneryResolver {
         if (tempC <= 2.0) return pick(Scenery.SNOW_PINE, "气温 ${tempC.toInt()}℃，接近冰点")
 
         // 3) 液态降水与低能见度
-        if (text.contains("雨") || text.contains("雷")) return pick(Scenery.RAIN_HILLS, "有降水")
-        if (text.contains("雾") || text.contains("霾")) return pick(Scenery.RAIN_HILLS, "能见度偏低")
+        if (text.contains("雨") || text.contains("雷")) {
+            // 细雨且不冷：江南竹径；中到大雨、以及**任何雷雨**：烟雨青峦。
+            // 「雷阵雨」里虽然有「阵雨」二字，但它是短时强降水，不能当细雨看，
+            // 所以先排除带「雷」的，再判断是不是温和降水。
+            val thundery = text.contains("雷")
+            val gentle = text.contains("小雨") || text.contains("阵雨") || text.contains("毛毛")
+            return if (!thundery && gentle && tempC >= 12.0) {
+                pick(Scenery.BAMBOO_MIST, "细雨，竹径湿凉")
+            } else {
+                pick(Scenery.RAIN_HILLS, "有降水")
+            }
+        }
+        if (text.contains("雾") || text.contains("霾")) {
+            return if (hour in 5..10 && tempC >= 10.0) pick(Scenery.SPRING_MEADOW, "晨雾未散")
+            else pick(Scenery.SEA_OF_CLOUDS, "能见度偏低")
+        }
 
         // 4) 高温
+        if (tempC >= 35.0) return pick(Scenery.DESERT_DUSK, "气温 ${tempC.toInt()}℃，暑气灼人")
         if (tempC >= 32.0) return pick(Scenery.COAST_SUNSET, "气温 ${tempC.toInt()}℃，暑气重")
 
         // 5) 大风
@@ -69,12 +84,17 @@ object SceneryResolver {
             return pick(Scenery.AUTUMN_VALLEY, "秋季舒适温度")
         }
 
+        // 7.5) 春季加成：温度舒适 + 春天，用花田点出季节感
+        if (month in 3..5 && tempC in 12.0..24.0) {
+            return pick(Scenery.LAVENDER_FIELD, "春季舒适温度")
+        }
+
         // 8) 多云 / 阴：温和天气交给森林与静湖
         if (text.contains("多云") || text.contains("少云")) {
             return if (tempC in 12.0..26.0) pick(Scenery.FOREST_LIGHT, "多云且温度舒适")
             else pick(Scenery.ALPINE_LAKE, "多云")
         }
-        if (text.contains("阴")) return pick(Scenery.ALPINE_LAKE, "阴天，光线平")
+        if (text.contains("阴")) return pick(Scenery.INK_MOUNTAINS, "阴天，远山如墨")
 
         return pick(Scenery.DEFAULT, "未匹配到特定天气，使用默认景")
     }

@@ -1,6 +1,7 @@
 package com.jianyi.outfit.ui
 
 import com.jianyi.outfit.data.AppDependencies
+import com.jianyi.outfit.data.AudioController
 import com.jianyi.outfit.data.CitySelection
 import com.jianyi.outfit.data.ExtremeAlerter
 import com.jianyi.outfit.data.GeoPoint
@@ -8,6 +9,7 @@ import com.jianyi.outfit.data.HighFrameRateApi
 import com.jianyi.outfit.data.LocationProvider
 import com.jianyi.outfit.data.NotificationGate
 import com.jianyi.outfit.data.PushScheduler
+import com.jianyi.outfit.data.SoundEffect
 import com.jianyi.outfit.data.local.entity.CityEntity
 import com.jianyi.outfit.data.model.CustomOutfitTemplate
 import com.jianyi.outfit.data.model.ForecastDay
@@ -25,6 +27,7 @@ import com.jianyi.outfit.ui.scenery.SceneryController
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
@@ -160,6 +163,7 @@ internal class FakeAppDependencies(
     override val extremeAlerter: ExtremeAlerter = RecordingAlerter()
     override val highFrameRate: HighFrameRateApi = NoOpHighFrameRate
     override val sceneryController: SceneryController = SceneryController()
+    override val audio: AudioController = NoOpAudioController
 
     private inner class InMemoryPreferences : PreferenceBackend {
         override val entries = MutableStateFlow<Map<String, Any>>(emptyMap())
@@ -195,4 +199,17 @@ private object NoOpHighFrameRate : HighFrameRateApi {
     override val lockedModeId: Int = 0
     override val exactChannelAccepted: Boolean = false
     override val usedCategoryFallback: Boolean = false
+}
+
+/** 测试里不出声：开关照常可写，便于断言「偏好 → 开关」的接线 */
+private object NoOpAudioController : AudioController {
+    override val available: StateFlow<Boolean> = MutableStateFlow(false)
+    private val playing = MutableStateFlow(false)
+    override val musicPlaying: StateFlow<Boolean> = playing
+    override var musicOn: Boolean = false
+    override var sfxOn: Boolean = false
+    override fun onResume() = Unit
+    override fun onPause() = Unit
+    override fun playEffect(kind: SoundEffect) = Unit
+    override fun release() = Unit
 }

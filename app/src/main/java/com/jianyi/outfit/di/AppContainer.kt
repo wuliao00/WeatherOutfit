@@ -2,7 +2,9 @@ package com.jianyi.outfit.di
 
 import android.content.Context
 import com.jianyi.outfit.BuildConfig
+import com.jianyi.outfit.audio.AndroidAudioController
 import com.jianyi.outfit.data.AppDependencies
+import com.jianyi.outfit.data.AudioController
 import com.jianyi.outfit.data.CitySelection
 import com.jianyi.outfit.data.ExtremeAlerter
 import com.jianyi.outfit.data.HighFrameRateApi
@@ -30,6 +32,9 @@ import com.jianyi.outfit.util.AndroidLocationProvider
 import com.jianyi.outfit.util.AndroidNotificationGate
 import com.jianyi.outfit.util.LocationUtil
 import com.jianyi.outfit.ui.scenery.SceneryController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -42,6 +47,13 @@ import kotlinx.coroutines.flow.map
  * 不再拿 Application 转 AppContainer——这是 ViewModel 跨端的 DI 接缝。
  */
 class AppContainer(context: Context) : AppDependencies {
+
+    /**
+     * 应用级协程域：给「活得和进程一样久」的组件用（目前只有音频加载）。
+     * 没有可以取消它的时刻 —— AppContainer 随 Application 存活到进程结束，
+     * 所以这里持有的是 SupervisorJob，不挂在任何 Activity 的生命周期上。
+     */
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /**
      * Room 业务库：历史城市、穿搭模板。
@@ -119,6 +131,10 @@ class AppContainer(context: Context) : AppDependencies {
      * 全 app 不留可变单例，避免 null / 旧值竞态。
      */
     override val sceneryController: SceneryController = SceneryController()
+
+    /** 背景音乐与操作音效：全应用单例，跟随前后台切换（MainActivity 调 onResume/onPause） */
+    override val audio: AudioController =
+        AndroidAudioController(context.applicationContext, applicationScope)
 
     /**
      * 当前城市的跨端最小视图。

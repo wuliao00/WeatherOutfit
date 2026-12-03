@@ -13,6 +13,7 @@ import com.jianyi.outfit.data.model.UserPreferences
 import com.jianyi.outfit.ui.glass.LocalGlassHost
 import com.jianyi.outfit.ui.glass.rememberGlassHost
 import com.jianyi.outfit.ui.scenery.LocalSceneryController
+import com.jianyi.outfit.ui.scenery.SceneryAtmosphereLayer
 import com.jianyi.outfit.ui.scenery.SceneryBackground
 import com.jianyi.outfit.ui.scenery.SceneryController
 import com.jianyi.outfit.ui.theme.WeatherOutfitTheme
@@ -50,6 +51,12 @@ fun RootScreen(
                 breathing = prefs.breathingEnabled,
                 hazeHost = glassHost,
                 onSceneryChange = { picked -> controller.onUserSelect(picked) }
+            )
+
+            // 氛围粒子画在背景之上、玻璃源之外：每帧重画不会让模糊缓存失效
+            SceneryAtmosphereLayer(
+                atmosphere = controller.atmosphere,
+                enabled = prefs.atmosphereEnabled
             )
 
             CompositionLocalProvider(

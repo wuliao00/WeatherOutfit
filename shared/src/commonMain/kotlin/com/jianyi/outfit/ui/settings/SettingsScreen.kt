@@ -105,6 +105,8 @@ fun SettingsScreen(
     val scenery = LocalScenery.current
     val dark = scenery.dark || isSystemInDarkTheme()
     var showBirthday by remember { mutableStateOf(false) }
+    // 音频资源是异步加载的：加载完成前 available 为 false，读完会自动重组成可用状态
+    val audioAvailable by deps.audio.available.collectAsState()
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -197,6 +199,35 @@ fun SettingsScreen(
                     checked = state.prefs.breathingEnabled,
                     onCheckedChange = viewModel::setBreathing,
                     dark = dark
+                )
+                SwitchRow(
+                    title = "天气氛围",
+                    subtitle = "按实时天气在背景上落下雨雪、闪烁星光或飘动飞花",
+                    checked = state.prefs.atmosphereEnabled,
+                    onCheckedChange = viewModel::setAtmosphere,
+                    dark = dark
+                )
+            }
+
+            // ===== 声音 =====
+            // 默认关闭：背景音乐会持续占用音频焦点与电量，必须由用户主动开启
+            Section("声音") {
+                SwitchRow(
+                    title = "背景音乐",
+                    subtitle = if (audioAvailable) "随风景播放的轻音乐，循环播放（略增耗电）"
+                    else "当前设备暂不支持音频播放",
+                    checked = state.prefs.musicEnabled,
+                    onCheckedChange = viewModel::setMusic,
+                    dark = dark,
+                    enabled = audioAvailable
+                )
+                SwitchRow(
+                    title = "操作音效",
+                    subtitle = "换景、刷新成功时的轻量提示音",
+                    checked = state.prefs.soundEffectsEnabled,
+                    onCheckedChange = viewModel::setSoundEffects,
+                    dark = dark,
+                    enabled = audioAvailable
                 )
             }
 
@@ -669,7 +700,8 @@ private fun SwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    dark: Boolean
+    dark: Boolean,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
@@ -681,18 +713,19 @@ private fun SwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f)
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.5f)
             )
         }
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 // 轨道在半透明玻璃上要够重才看得出边界
                 uncheckedTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f),

@@ -27,6 +27,9 @@ fun AlmanacCard(day: AlmanacDay, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // 头图在标题行之上、独占整行：不与农历日期抢宽度（标题被省略是本卡踩过的事故）
+        TodayCardBanner(art = TodayCardArt.ALMANAC)
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

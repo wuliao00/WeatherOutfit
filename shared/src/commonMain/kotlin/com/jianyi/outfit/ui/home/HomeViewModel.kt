@@ -3,6 +3,7 @@ package com.jianyi.outfit.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jianyi.outfit.data.AppDependencies
+import com.jianyi.outfit.data.SoundEffect
 import com.jianyi.outfit.data.model.AlmanacDay
 import com.jianyi.outfit.data.model.ForecastDay
 import com.jianyi.outfit.data.model.HistoricalEvent
@@ -238,6 +239,18 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
         forceReload()
     }
 
+    /**
+     * 顶栏音乐按钮：开关取反后**只写偏好**，不直接碰播放器。
+     * 偏好是唯一事实来源，播放器由偏好驱动（见 MainActivity 的 LaunchedEffect）——
+     * 两边各改各的就会出现「按钮显示已关、音乐还在响」。
+     */
+    fun toggleMusic() {
+        viewModelScope.launch {
+            val next = !deps.settingsRepository.preferences.first().musicEnabled
+            deps.settingsRepository.setMusicEnabled(next)
+        }
+    }
+
     /** 限流倒计时结束的自动重试（仅一次，之后转为手动模式） */
     fun onRateLimitCountdownEnd() {
         if (rateLimitAutoRetried) return
@@ -434,7 +447,9 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
 
     /** 把实况交给风景控制器，由它决定是否需要换景 */
     private fun notifyScenery(weather: WeatherNow) {
-        deps.sceneryController.onWeather(
+        val controller = deps.sceneryController
+        val before = controller.scenery
+        controller.onWeather(
             condition = weather.condition,
             tempC = weather.feelsLike ?: weather.temperature,
             hour = currentHourOfDay(),
@@ -442,6 +457,10 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                 weather.windScaleText, weather.windSpeedMs
             )
         )
+        // 只在风景**真的换了**时响一下：每次刷新都响会变成噪音
+        if (controller.scenery != before) {
+            deps.audio.playEffect(SoundEffect.SCENERY_CHANGE)
+        }
     }
 
     /**

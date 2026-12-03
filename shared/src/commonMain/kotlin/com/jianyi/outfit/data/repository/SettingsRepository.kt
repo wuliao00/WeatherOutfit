@@ -65,6 +65,16 @@ interface SettingsRepository {
     suspend fun setBreathingEnabled(enabled: Boolean)
     suspend fun setHighFrameRateEnabled(enabled: Boolean)
 
+    /* ---- 氛围与声音 ---- */
+    /** 天气氛围粒子（雨/雪/星/流萤/飞花） */
+    suspend fun setAtmosphereEnabled(enabled: Boolean)
+
+    /** 背景音乐开关，默认关 */
+    suspend fun setMusicEnabled(enabled: Boolean)
+
+    /** 音效开关，默认关 */
+    suspend fun setSoundEffectsEnabled(enabled: Boolean)
+
     /* ---- 今日三卡开关：默认全关，逐张独立 ---- */
     suspend fun setAlmanacCardEnabled(enabled: Boolean)
     suspend fun setHistoryCardEnabled(enabled: Boolean)

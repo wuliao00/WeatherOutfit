@@ -32,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -255,6 +257,7 @@ fun HomeScreen(
                 state = state,
                 onCityClick = onNavigateToCity,
                 onRefresh = viewModel::refresh,
+                onMusicToggle = viewModel::toggleMusic,
                 onSettings = onNavigateToSettings,
                 onBottomChanged = { topBarBottomPx = it }
             )
@@ -287,11 +290,13 @@ private fun HomeTopBar(
     state: HomeUiState,
     onCityClick: () -> Unit,
     onRefresh: () -> Unit,
+    onMusicToggle: () -> Unit,
     onSettings: () -> Unit,
     onBottomChanged: (Int) -> Unit
 ) {
     val scenery = LocalScenery.current
     val dark = scenery.dark || isSystemInDarkTheme()
+    val deps = LocalAppDependencies.current
 
     Box(
         Modifier
@@ -357,6 +362,18 @@ private fun HomeTopBar(
                 onClick = onRefresh
             )
             Spacer(Modifier.width(2.dp))
+            // 音乐快捷开关：仅在设备真的能出声时出现，否则是个按了没反应的假按钮
+            val audioAvailable by deps.audio.available.collectAsState()
+            if (audioAvailable) {
+                val musicOn by deps.audio.musicPlaying.collectAsState()
+                GlassIconButton(
+                    icon = if (musicOn) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
+                    contentDescription = if (musicOn) "关闭背景音乐" else "开启背景音乐",
+                    onClick = onMusicToggle,
+                    dark = dark
+                )
+                Spacer(Modifier.width(2.dp))
+            }
             GlassIconButton(
                 icon = Icons.Filled.Settings,
                 contentDescription = "设置",

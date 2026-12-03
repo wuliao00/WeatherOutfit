@@ -48,6 +48,15 @@ class SceneryController {
      */
     val scrollPx: MutableFloatState = mutableFloatStateOf(0f)
 
+    /**
+     * 背景氛围（雨/雪/星/流萤/飞花/流雾），由粒子层读取。
+     *
+     * 与 [scenery] 分开存：用户手动把风景固定成「海岸暮色」时，
+     * 真实在下雨也该下雨；反过来没有天气数据时，则按风景气质兜底。
+     */
+    var atmosphere: Atmosphere by mutableStateOf(Atmosphere.NONE)
+        private set
+
     private var lastWeather: WeatherSnapshot? = null
     private var prefs: UserPreferences? = null
 
@@ -107,6 +116,12 @@ class SceneryController {
     private fun resolveWith(target: Scenery, why: String) {
         reason = why
         if (target != scenery) scenery = target
+        // 天气明确指定了氛围就用天气的，否则交给风景兜底
+        val fromWeather = lastWeather?.let {
+            atmosphereForCondition(it.condition, it.hour)
+        }
+        val next = fromWeather ?: target.defaultAtmosphere()
+        if (next != atmosphere) atmosphere = next
     }
 
     private data class WeatherSnapshot(

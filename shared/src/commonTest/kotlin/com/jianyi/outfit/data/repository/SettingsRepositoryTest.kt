@@ -187,4 +187,32 @@ class SettingsRepositoryTest {
         assertEquals(true, saved["card_history"])
         assertEquals(true, saved["card_horoscope"])
     }
+
+    @Test
+    fun 氛围粒子默认开而声音默认关() = runTest {
+        val defaults = SettingsRepositoryImpl(FakeBackend()).preferences.first()
+        // 氛围是这次升级的主要内容，且只是画面效果，默认开
+        assertTrue(defaults.atmosphereEnabled, "氛围粒子默认开")
+        // 会出声的东西不该升级后凭空响起：两个声音开关默认都必须是关
+        assertFalse(defaults.musicEnabled, "背景音乐默认关：老用户升级后不能突然响音乐")
+        assertFalse(defaults.soundEffectsEnabled, "操作音效默认关")
+    }
+
+    @Test
+    fun 氛围与声音的落盘键名与值类型钉死() = runTest {
+        val backend = FakeBackend()
+        val repo = SettingsRepositoryImpl(backend)
+        repo.setAtmosphereEnabled(false)
+        repo.setMusicEnabled(true)
+        repo.setSoundEffectsEnabled(true)
+
+        val saved = backend.current.value
+        assertEquals(false, saved["atmosphere"], "发过版后改名换型，老用户的设置会静默回到默认")
+        assertEquals(true, saved["music"])
+        assertEquals(true, saved["sound_effects"])
+
+        val prefs = repo.preferences.first()
+        assertFalse(prefs.atmosphereEnabled)
+        assertTrue(prefs.musicEnabled && prefs.soundEffectsEnabled)
+    }
 }

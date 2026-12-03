@@ -76,6 +76,14 @@ class SettingsRepositoryImpl(private val backend: PreferenceBackend) : SettingsR
 
     override suspend fun setHighFrameRateEnabled(enabled: Boolean) = write(KEY_HIGH_FPS, enabled)
 
+    /* ============ 氛围与声音 ============ */
+
+    override suspend fun setAtmosphereEnabled(enabled: Boolean) = write(KEY_ATMOSPHERE, enabled)
+
+    override suspend fun setMusicEnabled(enabled: Boolean) = write(KEY_MUSIC, enabled)
+
+    override suspend fun setSoundEffectsEnabled(enabled: Boolean) = write(KEY_SFX, enabled)
+
     /* ============ 今日三卡开关（黄历 / 历史上的今天 / 星座） ============ */
 
     override suspend fun setAlmanacCardEnabled(enabled: Boolean) = write(KEY_CARD_ALMANAC, enabled)
@@ -130,6 +138,10 @@ class SettingsRepositoryImpl(private val backend: PreferenceBackend) : SettingsR
         parallaxEnabled = boolean(KEY_PARALLAX) ?: true,
         breathingEnabled = boolean(KEY_BREATHING) ?: true,
         highFrameRateEnabled = boolean(KEY_HIGH_FPS) ?: true,
+        atmosphereEnabled = boolean(KEY_ATMOSPHERE) ?: true,
+        /* 声音：没写过 = 关。老用户升级后不会被突然响起的声音吓到 */
+        musicEnabled = boolean(KEY_MUSIC) ?: false,
+        soundEffectsEnabled = boolean(KEY_SFX) ?: false,
         /* 今日三卡：没写过 = 关，与模型默认值一致 —— 老用户升级后不会凭空多出内容 */
         almanacCardEnabled = boolean(KEY_CARD_ALMANAC) ?: false,
         historyCardEnabled = boolean(KEY_CARD_HISTORY) ?: false,
@@ -169,6 +181,9 @@ class SettingsRepositoryImpl(private val backend: PreferenceBackend) : SettingsR
         internal const val KEY_PARALLAX = "parallax"
         internal const val KEY_BREATHING = "breathing"
         internal const val KEY_HIGH_FPS = "high_fps"
+        internal const val KEY_ATMOSPHERE = "atmosphere"
+        internal const val KEY_MUSIC = "music"
+        internal const val KEY_SFX = "sound_effects"
         internal const val KEY_CARD_ALMANAC = "card_almanac"
         internal const val KEY_CARD_HISTORY = "card_history"
         internal const val KEY_CARD_HOROSCOPE = "card_horoscope"

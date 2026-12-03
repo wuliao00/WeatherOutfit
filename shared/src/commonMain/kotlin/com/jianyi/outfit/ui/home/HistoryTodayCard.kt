@@ -28,6 +28,9 @@ fun HistoryTodayCard(events: List<HistoricalEvent>, modifier: Modifier = Modifie
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 头图独占整行，不参与标题行的宽度分配
+        TodayCardBanner(art = TodayCardArt.HISTORY)
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

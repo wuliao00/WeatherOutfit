@@ -44,6 +44,9 @@ interface AppDependencies {
 
     /** 风景换景状态机：跨页面连续，所以是容器级单例而不是某个 VM 的私有状态 */
     val sceneryController: SceneryController
+
+    /** 背景音乐与操作音效：同样跨页面连续，且必须跟随前后台切换 */
+    val audio: AudioController
 }
 
 /**

@@ -122,11 +122,19 @@ object HoroscopeEngine {
     private fun signNameOf(c: CivilDate): String? =
         runCatching { SolarDay(c.year, c.month, c.day).getConstellation().getName() }.getOrNull()
 
-    /** 与 tyme4kt 1.5.0 Constellation.NAMES 逐字对齐（两位短名，无「座」后缀） */
-    private val SIGN_ORDER = listOf(
+    /**
+     * 十二星座的两位短名，顺序与 tyme4kt 1.5.0 Constellation.NAMES 逐字对齐（无「座」后缀）。
+     *
+     * 公开只读：星座徽章的图片映射必须复用这一份，**不能再抄一份中文名**。
+     * 名字错一个字 indexOf 就恒为 -1，卡片会全年静默不显示 —— 这张表是唯一事实来源。
+     */
+    val SIGN_ORDER: List<String> = listOf(
         "白羊", "金牛", "双子", "巨蟹", "狮子", "处女",
         "天秤", "天蝎", "射手", "摩羯", "水瓶", "双鱼"
     )
+
+    /** 星座在 [SIGN_ORDER] 中的序号；名字不在表内返回 -1 */
+    fun signIndex(name: String): Int = SIGN_ORDER.indexOf(name)
 
     private fun dayOfYear(c: CivilDate): Int {
         val mdays = monthDays(c.year)
