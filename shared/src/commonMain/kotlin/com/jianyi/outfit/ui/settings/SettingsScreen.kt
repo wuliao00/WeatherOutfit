@@ -225,7 +225,7 @@ fun SettingsScreen(
                 )
                 SwitchRow(
                     title = "操作音效",
-                    subtitle = "换景、刷新成功时的轻量提示音",
+                    subtitle = "点击按钮、开关时的轻点声，以及换景、刷新成功的提示音",
                     checked = state.prefs.soundEffectsEnabled,
                     onCheckedChange = viewModel::setSoundEffects,
                     dark = dark,

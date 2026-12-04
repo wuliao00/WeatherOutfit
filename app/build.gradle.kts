@@ -22,8 +22,8 @@ android {
         applicationId = "com.jianyi.outfit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "2.4.1"
+        versionCode = 14
+        versionName = "2.4.2"
 
         // 通过 BuildConfig 注入接口凭证，代码中统一使用 BuildConfig.WEATHER_API_ID / KEY
         buildConfigField(
@@ -131,6 +131,8 @@ dependencies {
 
     // 测试
     testImplementation(libs.junit)
+    // kotlin.test 断言（消息在末位）；与 shared 模块的 commonTest 用同一套写法
+    testImplementation(kotlin("test"))
     // 对拍测试的参照实现：证明 kotlinx.serialization 与旧版 Gson 行为一致（主代码已无 Gson）
     testImplementation(libs.gson)
 

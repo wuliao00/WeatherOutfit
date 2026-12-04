@@ -44,7 +44,15 @@ class AndroidAudioController(
 
     private var musicPlayer: MediaPlayer? = null
     private var soundPool: SoundPool? = null
-    private val soundIds = mutableMapOf<SoundEffect, Int>()
+
+    /**
+     * 音效加载闸门：点击到达时音效还没解码完就先记一笔，加载完成后补播。
+     * 没有它的话，每种音效的第一次点击必然是哑的（SoundPool 的 load 是异步的）。
+     */
+    private val gate = EffectLoadGate(
+        requestLoad = ::loadEffect,
+        play = ::playLoadedEffect
+    )
 
     private val _musicPlaying = MutableStateFlow(false)
     override val musicPlaying: StateFlow<Boolean> = _musicPlaying.asStateFlow()
@@ -73,7 +81,7 @@ class AndroidAudioController(
     override var sfxOn: Boolean = false
         set(value) {
             field = value
-            if (value) mainHandler.post { ensureSoundPool() }
+            if (value) mainHandler.post { preloadEffects() }
         }
 
     private var focusRequest: AudioFocusRequest? = null
@@ -95,20 +103,10 @@ class AndroidAudioController(
 
     override fun playEffect(kind: SoundEffect) {
         if (!sfxOn || !resumed) return
-        val bytes = bundle.effects[kind] ?: return
-        val pool = soundPool ?: return
-        val id = soundIds[kind] ?: run {
-            val file = tempFileFor("sfx_${kind.name.lowercase()}", bytes) ?: return
-            // SoundPool 只收 AssetFileDescriptor，长度必须给对，否则解码器读不到结尾。
-            // fd 要等 load() 返回后再关：提前关会让 SoundPool 读到已失效的描述符
-            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val loaded = pfd.use {
-                pool.load(AssetFileDescriptor(it, 0L, file.length()), 1)
-            }
-            soundIds[kind] = loaded
-            loaded
-        }
-        pool.play(id, 0.8f, 0.8f, 1, 0, 1f)
+        if (bundle.effects[kind] == null) return
+        // 音效池可能还没建好（开关刚打开、post 的建池任务还在排队）：先建再播
+        ensureSoundPool()
+        gate.tap(kind)
     }
 
     override fun release() {
@@ -119,9 +117,9 @@ class AndroidAudioController(
             runCatching { player.release() }
         }
         musicPlayer = null
+        gate.reset()
         soundPool?.release()
         soundPool = null
-        soundIds.clear()
         _musicPlaying.value = false
     }
 
@@ -143,7 +141,7 @@ class AndroidAudioController(
             bundle = loaded
             _available.value = loaded.anyAvailable
             applyMusicState()
-            if (sfxOn) ensureSoundPool()
+            preloadEffects()
         }
     }
 
@@ -213,6 +211,44 @@ class AndroidAudioController(
                     .build()
             )
             .build()
+            .also { pool ->
+                // 解码完成的回调在这里收：闸门据此判断能不能播、要不要补播
+                pool.setOnLoadCompleteListener { _, sampleId, status ->
+                    gate.onLoaded(sampleId, status)
+                }
+            }
+    }
+
+    /** 闸门要求：让某个音效开始解码。返回 sampleId；拿不到返回 null */
+    private fun loadEffect(kind: SoundEffect): Int? {
+        val pool = soundPool ?: return null
+        val bytes = bundle.effects[kind] ?: return null
+        val file = tempFileFor("sfx_${kind.name.lowercase()}", bytes) ?: return null
+        // SoundPool 只收 AssetFileDescriptor，长度必须给对，否则解码器读不到结尾。
+        // fd 要等 load() 返回后再关：提前关会让 SoundPool 读到已失效的描述符
+        val sampleId = runCatching {
+            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            pfd.use {
+                pool.load(AssetFileDescriptor(it, 0L, file.length()), 1)
+            }
+        }.getOrNull()
+        return sampleId?.takeIf { it > 0 }
+    }
+
+    /**
+     * 预热全部音效：开关打开或资源读完时调用，让第一下点击就是即时的。
+     * 只预热包里真有的音效，否则闸门会把它们记成「用不了」。
+     */
+    private fun preloadEffects() {
+        if (!sfxOn || bundle.effects.isEmpty()) return
+        ensureSoundPool()
+        gate.warmUp(bundle.effects.filterValues { it != null }.keys)
+    }
+
+    /** 闸门放行：音效已解码完成，直接播 */
+    private fun playLoadedEffect(sampleId: Int) {
+        // 音量 1.0：素材本身已按提示音响度母带（峰值约 -1 dB），这里不再二次压低
+        soundPool?.play(sampleId, 1f, 1f, 1, 0, 1f)
     }
 
     private fun requestFocus() {

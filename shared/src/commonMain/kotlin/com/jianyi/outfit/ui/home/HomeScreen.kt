@@ -365,10 +365,12 @@ private fun HomeTopBar(
                 onClick = onRefresh
             )
             Spacer(Modifier.width(2.dp))
-            // 音乐快捷开关：仅在设备真的能出声时出现，否则是个按了没反应的假按钮
+            // 音乐快捷开关：仅在设备真的能出声时出现，否则是个按了没反应的假按钮。
+            // 图标跟随**开关**而不是「此刻是否在出声」：后者在资源加载中、被别的应用
+            // 抢走焦点时都是 false，按钮会显示成「已关」，用户按一下反而把它关了。
             val audioAvailable by deps.audio.available.collectAsState()
             if (audioAvailable) {
-                val musicOn by deps.audio.musicPlaying.collectAsState()
+                val musicOn = state.prefs.musicEnabled
                 GlassIconButton(
                     icon = if (musicOn) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
                     contentDescription = if (musicOn) "关闭背景音乐" else "开启背景音乐",
