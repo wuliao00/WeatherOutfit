@@ -80,6 +80,8 @@ import com.jianyi.outfit.ui.theme.MotionSpecs
 import com.jianyi.outfit.ui.scenery.LocalSceneryController
 import com.jianyi.outfit.ui.scenery.SceneryGrid
 import com.jianyi.outfit.ui.scenery.SceneryStrip
+import com.jianyi.outfit.ui.sound.rememberTapFeedback
+import com.jianyi.outfit.ui.sound.tapThen
 import com.jianyi.outfit.ui.theme.LocalScenery
 import kotlin.math.roundToInt
 
@@ -512,6 +514,7 @@ private fun Segments(
 ) {
     var trackWidth by remember { mutableIntStateOf(0) }
     val slider = remember { Animatable(0f) }
+    val tap = rememberTapFeedback()
     LaunchedEffect(selectedIndex, options.size) {
         slider.animateTo(selectedIndex.toFloat(), MotionSpecs.follow())
     }
@@ -540,7 +543,7 @@ private fun Segments(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
-                        .clickable { onSelect(index) },
+                        .clickable { tapThen(tap) { onSelect(index) } },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -722,9 +725,14 @@ private fun SwitchRow(
             )
         }
         Spacer(Modifier.width(10.dp))
+        // 开关被置灰时不接音效：按了没反应的开关不该出声
+        val tap = rememberTapFeedback()
+        val onToggle: (Boolean) -> Unit =
+            if (enabled) ({ next -> tapThen(tap) { onCheckedChange(next) } })
+            else onCheckedChange
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = onToggle,
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 // 轨道在半透明玻璃上要够重才看得出边界
@@ -737,6 +745,7 @@ private fun SwitchRow(
 
 @Composable
 private fun TextButtonRow(text: String, onClick: (() -> Unit)?) {
+    val tap = rememberTapFeedback()
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
@@ -745,7 +754,7 @@ private fun TextButtonRow(text: String, onClick: (() -> Unit)?) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .clickable(enabled = onClick != null) { onClick?.invoke() }
+            .clickable(enabled = onClick != null) { onClick?.let { handler -> tapThen(tap) { handler() } } }
             .padding(vertical = 8.dp)
     )
 }

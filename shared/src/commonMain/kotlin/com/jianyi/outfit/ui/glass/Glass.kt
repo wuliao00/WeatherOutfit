@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.jianyi.outfit.data.model.GlassQuality
 import com.jianyi.outfit.ui.motion.pressFollow
 import com.jianyi.outfit.ui.scenery.Scenery
+import com.jianyi.outfit.ui.sound.rememberTapFeedback
+import com.jianyi.outfit.ui.sound.tapThen
 import com.jianyi.outfit.ui.theme.LocalScenery
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeStyle
@@ -402,6 +404,9 @@ fun GlassSurface(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val press = interactionSource ?: remember { MutableInteractionSource() }
+    // 只有真正绑定了 onClick 的卡片才是「可点的」；仅长按的卡片松手时不该响
+    val tap = rememberTapFeedback()
+    val click = onClick?.let { handler -> tapThen(tap) { handler() } }
 
     Column(
         modifier = modifier
@@ -419,16 +424,16 @@ fun GlassSurface(
             .then(if (scrim != Color.Unspecified) Modifier.background(scrim, shape) else Modifier)
             .then(
                 when {
-                    onClick != null && onLongClick != null -> Modifier.combinedClickable(
+                    click != null && onLongClick != null -> Modifier.combinedClickable(
                         interactionSource = press,
                         indication = null,
-                        onClick = onClick,
+                        onClick = click,
                         onLongClick = onLongClick
                     )
-                    onClick != null -> Modifier.clickable(
+                    click != null -> Modifier.clickable(
                         interactionSource = press,
                         indication = null,
-                        onClick = onClick
+                        onClick = click
                     )
                     onLongClick != null -> Modifier.combinedClickable(
                         interactionSource = press,
@@ -495,12 +500,17 @@ fun GlassIconButton(
     // 这里不能把 Unspecified 直接丢给 Icon：玻璃层是普通 Column/Box，
     // 没有 Surface 提供 LocalContentColor，未指定色会退成纯黑，深色风景下等于隐形。
     val iconTint = if (tint != Color.Unspecified) tint else MaterialTheme.colorScheme.onSurface
+    val tap = rememberTapFeedback()
     Box(
         modifier = modifier
             .size(size)
             .miniGlass(CircleShape, dark, GlassEmphasis.ULTRA_THIN)
             .pressFollow(pressedScale = 0.9f, interactionSource = interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = tapThen(tap) { onClick() }
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -523,6 +533,7 @@ fun GlassPill(
     onClick: (() -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val tap = rememberTapFeedback()
     Box(
         modifier = modifier
             .miniGlass(shape, dark)
@@ -530,7 +541,11 @@ fun GlassPill(
                 if (onClick != null) {
                     Modifier
                         .pressFollow(pressedScale = 0.94f, interactionSource = interaction)
-                        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = tapThen(tap) { onClick() }
+                        )
                 } else Modifier
             )
             .padding(horizontal = 11.dp, vertical = 6.dp)

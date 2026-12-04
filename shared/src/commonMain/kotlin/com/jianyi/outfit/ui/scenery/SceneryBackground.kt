@@ -56,6 +56,44 @@ import kotlin.math.sin
 /** 换景方式 */
 private enum class Transition { SLIDE, FADE }
 
+/**
+ * 背景预放大比例。视差与呼吸都靠这多出来的一圈兜底，这几个数值必须一起改：
+ * 放大留出的余量 = 高度 × OVERSCAN，上下各一半；呼吸另需约 [BREATH_SCALE] 的缩放
+ * 加 [BREATH_DRIFT_PX] 的平移（见 breathingLayer，两处保持一致）。
+ */
+internal const val SCENERY_OVERSCAN = 0.10f
+
+/** 呼吸动画的最大缩放幅度与平移像素：视差上限要为它让出这部分余量 */
+internal const val BREATH_SCALE = 0.012f
+internal const val BREATH_DRIFT_PX = 7f
+
+/** 视差系数：背景按滚动量的这个比例反向移动 */
+internal const val PARALLAX = 0.35f
+
+/**
+ * 背景视差位移（px），带上限。
+ *
+ * 图片只预放大了 10%（上下各多出 5% 屏高），而首页内容比一屏长得多：
+ * 滚动量乘 0.35 很快就超过这点余量，图片被整块推出屏幕 ——
+ * 用户看到的就是「背景没显示全」。位移到达上限后背景固定，只有前景继续滚。
+ *
+ * 上限不能直接取满 5%：呼吸层叠在这层之上，最不利相位下会缩小
+ * (1 + OVERSCAN) × BREATH_SCALE 再平移 BREATH_DRIFT_PX，
+ * 而缩放作用在**已经预放大**的图上。这两项都要从余量里扣掉。
+ *
+ * 是顶层纯函数（不依赖 Compose），这样单测能直接验证这一份真实计算，
+ * 而不是另抄一遍公式各算各的。见 SceneryParallaxTest。
+ *
+ * @param heightPx 背景容器高度
+ * @param scrollPx 当前滚动量，正值表示内容向上滚
+ */
+internal fun parallaxShift(heightPx: Float, scrollPx: Float): Float {
+    val overscanHalf = heightPx * SCENERY_OVERSCAN * 0.5f
+    val breathMargin = heightPx * (1f + SCENERY_OVERSCAN) * BREATH_SCALE * 0.5f + BREATH_DRIFT_PX
+    val maxShift = (overscanHalf - breathMargin).coerceAtLeast(0f)
+    return (-scrollPx * PARALLAX).coerceIn(-maxShift, maxShift)
+}
+
 @Composable
 fun SceneryBackground(
     scenery: Scenery,
@@ -85,6 +123,8 @@ fun SceneryBackground(
      * 改成量真实布局尺寸，顺带修掉一个既有偏差：屏幕宽 ≠ 背景层宽（有 inset 时不等）。
      */
     val widthPx = remember { mutableFloatStateOf(1f) }
+    /** 容器高度（像素）：视差上限按它算，见 [parallaxShift] */
+    val heightPx = remember { mutableFloatStateOf(1f) }
 
     /** 当前稳定展示的一张 */
     var shown by remember { mutableStateOf(scenery) }
@@ -127,13 +167,16 @@ fun SceneryBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { widthPx.floatValue = it.width.toFloat().coerceAtLeast(1f) }
+            .onSizeChanged {
+                widthPx.floatValue = it.width.toFloat().coerceAtLeast(1f)
+                heightPx.floatValue = it.height.toFloat().coerceAtLeast(1f)
+            }
             .graphicsLayer {
-                translationY =
-                    if (reduceMotion || !parallaxEnabled) 0f else -scrollPx() * 0.35f
+                val shift = parallaxShift(heightPx.floatValue, scrollPx())
+                translationY = if (reduceMotion || !parallaxEnabled) 0f else shift
                 // 预放大 10%：视差与呼吸都会把画面推开，不预留就会露出边缘
-                scaleX = 1.10f
-                scaleY = 1.10f
+                scaleX = 1f + SCENERY_OVERSCAN
+                scaleY = 1f + SCENERY_OVERSCAN
                 transformOrigin = TransformOrigin(0.5f, 0.5f)
             }
             .breathingLayer(enabled = breathing && !reduceMotion)
@@ -325,9 +368,9 @@ private fun Modifier.breathingLayer(enabled: Boolean): Modifier {
     )
     return graphicsLayer {
         val wave = sin(phase.value * 2.0 * PI).toFloat()
-        scaleX = 1f + 0.012f * wave
-        scaleY = 1f + 0.012f * wave
-        translationY = wave * 7f
+        scaleX = 1f + BREATH_SCALE * wave
+        scaleY = 1f + BREATH_SCALE * wave
+        translationY = wave * BREATH_DRIFT_PX
     }
 }
 
