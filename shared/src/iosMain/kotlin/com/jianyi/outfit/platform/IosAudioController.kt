@@ -24,8 +24,9 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class IosAudioController : AudioController {
 
-    override val available: Boolean
-        get() = false
+    // 恒为 false 的 StateFlow：接口要求它是流（资源异步加载，UI 要订阅）。
+    // 这个降级实现永远不加载资源，所以没有「稍后变 true」这回事，值直接固定。
+    override val available: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
 
     private val playing = MutableStateFlow(false)
     override val musicPlaying: StateFlow<Boolean> = playing.asStateFlow()
