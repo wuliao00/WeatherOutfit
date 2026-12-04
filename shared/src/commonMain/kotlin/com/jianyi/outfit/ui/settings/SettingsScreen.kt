@@ -215,7 +215,7 @@ fun SettingsScreen(
                 SwitchRow(
                     title = "背景音乐",
                     subtitle = if (audioAvailable) "随风景播放的轻音乐，循环播放（略增耗电）"
-                    else "当前设备暂不支持音频播放",
+                    else "音频尚未就绪或当前设备不支持音频播放",
                     checked = state.prefs.musicEnabled,
                     onCheckedChange = viewModel::setMusic,
                     dark = dark,

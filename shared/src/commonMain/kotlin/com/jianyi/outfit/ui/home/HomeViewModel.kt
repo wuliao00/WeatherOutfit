@@ -399,6 +399,9 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                 if (token != generation) return@fold
                 // 实况到手才可能选景，所以换景必须挂在这里而不是页面里
                 notifyScenery(weather)
+                // 「刷新完成」只在用户主动下拉且真的拿到了数据时响一声：
+                // 失败、限流、过期缓存回退都走不到这里，所以不会出现「报错了还叮一下」。
+                if (refreshing) deps.audio.playEffect(SoundEffect.REFRESH_DONE)
                 loadForecast(weather, token)
                 notifyExtremeWeatherIfNeeded(weather, token)
             },

@@ -182,7 +182,9 @@ class AndroidAudioController(
             // 直接给路径：不用管 FileDescriptor 的生命周期（fd 在 prepare() 前必须一直开着）
             player.setDataSource(file.absolutePath)
             player.isLooping = true
-            player.setVolume(0.6f, 0.6f)
+            // 音量交给素材决定：music_scenery.mp3 已按背景级响度（约 -20 LUFS）母带处理，
+            // 这里再乘一个系数就成了二次压低，用户把媒体音量开到头也还是很轻。
+            player.setVolume(1f, 1f)
             player.prepare()
         }.isSuccess
         if (!ok) {
