@@ -13,6 +13,7 @@ import com.jianyi.outfit.data.SoundEffect
 import com.jianyi.outfit.data.local.entity.CityEntity
 import com.jianyi.outfit.data.model.CustomOutfitTemplate
 import com.jianyi.outfit.data.model.ForecastDay
+import com.jianyi.outfit.data.model.HourlyForecast
 import com.jianyi.outfit.data.model.OutfitPlan
 import com.jianyi.outfit.data.model.UserPreferences
 import com.jianyi.outfit.data.model.WeatherDataSource
@@ -40,7 +41,9 @@ internal fun testWeather(
     city: String,
     province: String = "测试省",
     source: WeatherDataSource = WeatherDataSource.NETWORK,
-    cachedAt: Long? = null
+    cachedAt: Long? = null,
+    latitude: Double? = null,
+    longitude: Double? = null
 ) = WeatherNow(
     province = province,
     city = city,
@@ -60,7 +63,9 @@ internal fun testWeather(
     updateTime = "2026-01-01 10:00:00",
     alarms = emptyList(),
     source = source,
-    cachedAt = cachedAt
+    cachedAt = cachedAt,
+    latitude = latitude,
+    longitude = longitude
 )
 
 /** 不响应协程取消的调用：即使旧 Job 已 cancel，测试仍能提交旧结果来验证 generation。 */
@@ -95,6 +100,15 @@ internal class ControlledWeatherRepository : WeatherRepository {
 
     override suspend fun forecast(province: String, city: String): Result<List<ForecastDay>> =
         suspendCoroutine { forecastCalls += ControlledCall(city, it) }
+
+    /** 现有 ViewModel 测试不涉及逐小时，默认回空序列而不是挂起，避免拖住别的用例 */
+    var hourlyResult: Result<HourlyForecast> = Result.success(HourlyForecast(emptyList()))
+
+    override suspend fun hourly(
+        province: String,
+        city: String,
+        utcOffsetSeconds: Int
+    ): Result<HourlyForecast> = hourlyResult
 
     override suspend fun cachedWeather(cacheKey: String): WeatherNow? = null
 }

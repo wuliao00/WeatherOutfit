@@ -97,6 +97,7 @@ import com.jianyi.outfit.ui.glass.GlassRole
 import com.jianyi.outfit.ui.glass.GlassShapes
 import com.jianyi.outfit.ui.glass.GlassSurface
 import com.jianyi.outfit.ui.glass.glassMaterial
+import com.jianyi.outfit.ui.glass.liquidReveal
 import com.jianyi.outfit.ui.scenery.LocalSceneryController
 import com.jianyi.outfit.ui.scenery.Scenery
 import com.jianyi.outfit.ui.scenery.SceneryPickerSheet
@@ -534,8 +535,38 @@ private fun HomeContent(
     // ===== Hero：天气图标 + 大号温度 =====
     HeroSection(weather = weather, state = state)
 
+    // ===== 逐小时曲线：放在 Hero 之后，因为它是「今天怎么变」的第一问 =====
+    if (state.hourly.isEmpty && state.hourlyNote == null) {
+        // 还没加载完，不占位
+    } else {
+        GlassSurface(
+            modifier = Modifier.fillMaxWidth().liquidReveal(),
+            emphasis = GlassEmphasis.REGULAR,
+            dark = dark,
+            role = GlassRole.CARD
+        ) {
+            HourlyCard(
+                hourly = state.hourly,
+                note = state.hourlyNote,
+                tempUnit = state.prefs.tempUnit
+            )
+        }
+    }
+
     // ===== 四指标 =====
     MetricsRow(weather = weather, state = state, dark = dark)
+
+    // ===== 日月与潮汐：缺坐标就整块不显示，而不是摆一排「--」 =====
+    state.astro?.let { astro ->
+        GlassSurface(
+            modifier = Modifier.fillMaxWidth().liquidReveal(delayMs = 60),
+            emphasis = GlassEmphasis.REGULAR,
+            dark = dark,
+            role = GlassRole.CARD
+        ) {
+            AstroCard(weather = weather, astro = astro)
+        }
+    }
 
     // ===== 气象预警 =====
     if (weather.alarms.isNotEmpty()) {

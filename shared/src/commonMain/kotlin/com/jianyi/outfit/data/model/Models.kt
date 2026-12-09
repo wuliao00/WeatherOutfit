@@ -31,10 +31,21 @@ data class WeatherNow(
     val sunriseAt: Long? = null,    // 日出时间戳（秒）
     val sunsetAt: Long? = null,     // 日落时间戳（秒）
     val source: WeatherDataSource = WeatherDataSource.NETWORK,
-    val cachedAt: Long? = null    // 缓存实体的写入时间；网络数据为 null
+    val cachedAt: Long? = null,   // 缓存实体的写入时间；网络数据为 null
+    /**
+     * 观测点坐标，十进制度。地址端点与经纬度端点都会给。
+     *
+     * 月出月落与潮汐必须按坐标算（同一城市不同经度差几分钟），
+     * 所以这不是「锦上添花的字段」而是天文功能的输入。缺则整块天文信息不显示。
+     */
+    val latitude: Double? = null,
+    val longitude: Double? = null
 ) {
     /** 首页展示用的定位描述 */
     val locationText: String get() = if (province.isNotBlank()) "$province·$city" else city
+
+    /** 是否有足以算天文信息的坐标 */
+    val hasCoordinates: Boolean get() = latitude != null && longitude != null
 }
 
 /** 天气实况的来源；断网或限流时使用过期缓存。 */

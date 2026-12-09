@@ -187,7 +187,7 @@ class SceneryAndIndexTest {
             weather(temperature = 20.0, condition = "雾", windScaleText = "7~8级")
         ).forEach { w ->
             val indices = LifeIndexEngine.compute(w, UserPreferences())
-            assertEquals("五项指数应齐全", 5, indices.size)
+            assertEquals("九项指数应齐全", 9, indices.size)
             indices.forEach {
                 assertTrue("${it.key}=${it.score}", it.score in 1..5)
                 assertEquals(LifeIndex.levelText(it.score), it.level)
@@ -203,6 +203,69 @@ class SceneryAndIndexTest {
         ))
         val indices = LifeIndexEngine.compute(withAlarm, UserPreferences())
         assertTrue(indices.all { !it.advice.contains("红色预警") })
+    }
+
+    /* ============ 新增四项指数 ============ */
+
+    @Test
+    fun `降水让晾晒与钓鱼同时降级`() {
+        val rainy = weather(condition = "中雨", precipitation = 5.0, humidity = 90)
+        val indices = LifeIndexEngine.compute(rainy, UserPreferences())
+        val drying = indices.first { it.key == "drying" }
+        val fishing = indices.first { it.key == "fishing" }
+        assertTrue("有雨不适合晾晒：${drying.score}", drying.score <= 2)
+        assertTrue("有雨不适合钓鱼：${fishing.score}", fishing.score <= 3)
+    }
+
+    @Test
+    fun `干燥大风天过敏风险更高`() {
+        val calm = weather(windScaleText = "微风", humidity = 60)
+            .let { LifeIndexEngine.compute(it, UserPreferences()).first { i -> i.key == "allergy" } }
+        val windy = weather(windScaleText = "6~7级", humidity = 25)
+            .let { LifeIndexEngine.compute(it, UserPreferences()).first { i -> i.key == "allergy" } }
+        assertTrue(
+            "大风干燥应更易过敏（${calm.score} vs ${windy.score}）",
+            windy.score < calm.score
+        )
+    }
+
+    @Test
+    fun `缺气压与能见度时新指数仍可计算`() {
+        // 默认 weather() 不带 pressureHpa / visibilityM，必须走 null 分支而不是崩溃
+        val indices = LifeIndexEngine.compute(weather(), UserPreferences())
+        listOf("fishing", "allergy", "drying", "travel").forEach { key ->
+            val item = indices.firstOrNull { it.key == key }
+            assertTrue("缺少 $key", item != null)
+            assertTrue("$key 分值越界：${item!!.score}", item.score in 1..5)
+            assertTrue("$key 建议为空", item.advice.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `降雪让出行指数显著下降`() {
+        val snowy = LifeIndexEngine.compute(
+            weather(condition = "暴雪", temperature = -3.0),
+            UserPreferences()
+        ).first { it.key == "travel" }
+        val clear = LifeIndexEngine.compute(
+            weather(condition = "晴", temperature = 20.0),
+            UserPreferences()
+        ).first { it.key == "travel" }
+        assertTrue("降雪应明显不利于出行：${snowy.score}", snowy.score <= 2)
+        assertTrue("晴好天气应适宜出行：${clear.score}", clear.score >= 4)
+    }
+
+    @Test
+    fun `九项指数的键与名称都不重复`() {
+        val indices = LifeIndexEngine.compute(weather(), UserPreferences())
+        assertTrue(
+            "键重复：${indices.map { it.key }}",
+            indices.map { it.key }.distinct().size == indices.size
+        )
+        assertTrue(
+            "名称重复：${indices.map { it.name }}",
+            indices.map { it.name }.distinct().size == indices.size
+        )
     }
 
     /* ============ 格式化 ============ */

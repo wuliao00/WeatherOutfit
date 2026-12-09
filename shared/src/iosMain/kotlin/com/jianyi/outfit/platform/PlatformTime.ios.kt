@@ -12,6 +12,15 @@ import platform.Foundation.timeIntervalSince1970
  */
 actual fun currentTimeMillis(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
 
+actual fun currentEpochSeconds(): Long = NSDate().timeIntervalSince1970.toLong()
+
+/**
+ * NSDate 本身不带时区，偏移要从 NSCalendar 的 timeZone 取。
+ * 与 Android 侧同理，每次现取，不缓存。
+ */
+actual fun utcOffsetSeconds(): Int =
+    jianyiCalendar().timeZone.secondsFromGMTForDate(NSDate()).toInt()
+
 /**
  * NSCalendar 的月份**已经是 1~12**，所以这里不能再 +1。
  * 与 Android 侧的差别写在 currentMonth 的 KDoc 里 —— 这是最容易写错成

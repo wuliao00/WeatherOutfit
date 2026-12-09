@@ -3,10 +3,12 @@ package com.jianyi.outfit.data.repository
 import com.jianyi.outfit.data.local.dao.WeatherCacheDao
 import com.jianyi.outfit.data.local.entity.WeatherCacheEntity
 import com.jianyi.outfit.data.model.ForecastDay
+import com.jianyi.outfit.data.model.HourlyForecast
 import com.jianyi.outfit.data.model.WeatherAlarm
 import com.jianyi.outfit.data.model.WeatherDataSource
 import com.jianyi.outfit.data.model.WeatherNow
 import com.jianyi.outfit.data.remote.DEFAULT_BASE_URL
+import com.jianyi.outfit.data.remote.HourlyParser
 import com.jianyi.outfit.data.remote.LatLonWeatherResponse
 import com.jianyi.outfit.data.remote.WeatherApi
 import com.jianyi.outfit.data.remote.WeatherApiClient
@@ -108,6 +110,11 @@ class WeatherRepositoryImpl(
         val (api, creds) = apiContext()
         return fetchOrCache(formatGeoKey(lat, lon), force, tag = "latlon") {
             api.queryByLatLon(creds.id, creds.key, lat, lon)
+        }.map { weather ->
+            // 经纬度端点的响应里不带坐标（它就是请求参数），但天文计算要用。
+            // 在这里补而不是改 toDomain 签名：只有这一个调用点知道请求时的坐标，
+            // 塞进 DTO 会让「坐标从哪来」变得不可见。
+            weather.copy(latitude = lat, longitude = lon)
         }
     }
 
@@ -126,6 +133,24 @@ class WeatherRepositoryImpl(
 
     override suspend fun cachedWeather(cacheKey: String): WeatherNow? =
         readCache(cacheKey, ignoreTtl = true)
+
+    override suspend fun hourly(
+        province: String,
+        city: String,
+        utcOffsetSeconds: Int
+    ): Result<HourlyForecast> {
+        return try {
+            val (api, creds) = apiContext()
+            // 与 forecast 同一个端点、同一组参数；逐小时数组就挂在同一响应里
+            val response = api.queryByAddress(creds.id, creds.key, province, city, day = 7, hourType = 1)
+            if (!response.isSuccess) throw ApiException(response.msg ?: "逐小时预报查询失败")
+            Result.success(HourlyParser.parse(response, utcOffsetSeconds))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     /* ============ 内部实现 ============ */
 
@@ -303,7 +328,11 @@ fun WeatherResponse.toDomain(): WeatherNow {
             }
         },
         // 地址/IP 端点只在 nowinfo 里给气压，能见度与云量不提供
-        pressureHpa = nowinfo?.pressure
+        pressureHpa = nowinfo?.pressure,
+        // 坐标取响应顶层的 lat/lon（实测 2026-12-09 广州返回 "23.210" / "113.480"），
+        // 天文计算（月出月落、潮汐）靠它；解析失败就留 null，UI 整块不显示而不是拿 0,0 硬算
+        latitude = lat?.toDoubleOrNull(),
+        longitude = lon?.toDoubleOrNull()
     ).let { weather ->
         // 紫外线等级文案依赖指数，构建后回填
         weather.copy(uvLevel = OutfitRecommendationEngine.uvLevelText(weather.uvIndex))

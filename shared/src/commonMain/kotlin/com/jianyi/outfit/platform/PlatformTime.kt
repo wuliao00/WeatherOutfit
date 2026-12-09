@@ -11,6 +11,23 @@ package com.jianyi.outfit.platform
 expect fun currentTimeMillis(): Long
 
 /**
+ * 当前时刻，Unix 秒（UTC）。
+ *
+ * 与 [currentTimeMillis] 分开是因为逐小时预报与天文计算全部以秒为口径，
+ * 让调用方各自 `/ 1000` 只会散落一堆同样的换算。
+ */
+expect fun currentEpochSeconds(): Long
+
+/**
+ * 本地时区相对 UTC 的偏移秒数（东八区为 28800，夏令时地区会随季节变化）。
+ *
+ * 逐小时预报接口给的是**本地钟点**而没有时区信息，天文引擎也要按本地日界切分「当日」，
+ * 两处都必须问操作系统要这个值，不能写死 28800 ——
+ * 写死的话，海外用户与夏令时地区会整体偏几个小时，且不报错。
+ */
+expect fun utcOffsetSeconds(): Int
+
+/**
  * 当前月份，**一律返回 1~12**。
  *
  * 之所以单独开一个函数而不是让调用方自己 +1：Java 的 `Calendar.MONTH` 是 0 基的，

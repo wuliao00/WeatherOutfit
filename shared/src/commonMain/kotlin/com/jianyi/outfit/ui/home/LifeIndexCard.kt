@@ -2,6 +2,7 @@ package com.jianyi.outfit.ui.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,15 +30,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jianyi.outfit.data.model.LifeIndex
+import com.jianyi.outfit.ui.sound.rememberTapFeedback
+import com.jianyi.outfit.ui.sound.tapThen
 import com.jianyi.outfit.ui.theme.HighTempOrange
 import com.jianyi.outfit.ui.theme.LowTempBlue
 import com.jianyi.outfit.ui.theme.MotionSpecs
 import kotlinx.coroutines.delay
 
 /**
- * 生活指数列表。
+ * 生活指数九宫格。
  *
- * 每项用 5 个点表示适宜度，而不是画一根进度条：
+ * ## 为什么从纵向列表改成 3×3
+ * 指数从 5 项扩到 9 项后，纵向列表会把首页拉长一大截，
+ * 用户要滚很久才能看到下面的黄历与预报 —— 而这 9 项的价值是「一眼扫完」，
+ * 不是「逐条细读」。所以做成九宫格：名称 + 等级两行即可，
+ * 建议全文在点开某一格时才显示。
+ *
+ * 每项仍用 5 个点表示适宜度，而不是画一根进度条：
  * 指数本身是分级结论，用连续条会暗示「3.4 分」这种并不存在的精度。
  */
 @Composable
@@ -42,47 +55,104 @@ fun LifeIndexList(
     modifier: Modifier = Modifier,
     dark: Boolean = false
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        indices.forEach { index ->
-            LifeIndexRow(index = index, dark = dark)
+    // 点开的格子；同一时刻只展开一项，点别处即切换
+    var expandedKey by remember { mutableStateOf<String?>(null) }
+    val expanded = indices.firstOrNull { it.key == expandedKey }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        indices.chunked(3).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                row.forEach { index ->
+                    LifeIndexCell(
+                        index = index,
+                        selected = index.key == expandedKey,
+                        dark = dark,
+                        onClick = {
+                            expandedKey = if (index.key == expandedKey) null else index.key
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                // 末行不足 3 个时补空位，保持网格对齐
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // 建议全文：点开哪格显示哪格，不点就都不显示（首页保持紧凑）
+        expanded?.let { index ->
+            Spacer(Modifier.height(4.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f))
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = index.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    ScoreDots(score = index.score, dark = dark)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = index.advice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
+/** 九宫格的一格：名称 + 等级。点按展开建议 */
 @Composable
-private fun LifeIndexRow(index: LifeIndex, dark: Boolean) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = index.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium
-            )
-            ScoreDots(score = index.score, dark = dark)
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = index.level,
-                style = MaterialTheme.typography.labelMedium,
-                color = when {
-                    index.score >= 4 -> if (dark) LowTempBlue else MaterialTheme.colorScheme.primary
-                    index.score <= 2 -> HighTempOrange
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+private fun LifeIndexCell(
+    index: LifeIndex,
+    selected: Boolean,
+    dark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tap = rememberTapFeedback()
+    Column(
+        modifier = modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.07f)
                 }
             )
-        }
+            .clickable(onClick = tapThen(tap) { onClick() })
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Text(
-            text = index.advice,
-            style = MaterialTheme.typography.bodyMedium,
+            text = index.name,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 3.dp)
+            maxLines = 1
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = index.level,
+            style = MaterialTheme.typography.titleSmall,
+            color = when {
+                index.score >= 4 -> if (dark) LowTempBlue else MaterialTheme.colorScheme.primary
+                index.score <= 2 -> HighTempOrange
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1
         )
     }
 }

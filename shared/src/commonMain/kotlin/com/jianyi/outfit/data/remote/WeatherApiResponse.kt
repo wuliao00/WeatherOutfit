@@ -1,5 +1,6 @@
 package com.jianyi.outfit.data.remote
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** 两类天气响应的公共信封：code / msg 约定一致（200 成功，400 失败）。
@@ -74,7 +75,29 @@ data class WeatherResponse(
     val day4: String? = null,
     val day5: String? = null,
     val day6: String? = null,
-    val day7: String? = null
+    val day7: String? = null,
+    /* ---- hourtype=1 时的逐 3 小时预报（实测 2026-12-09）---- */
+    /**
+     * 逐小时数据的基准时刻，形如 "2026-12-09 14:00:31"，本地时间。
+     *
+     * hour1 的首项钟点就是从这个基准时刻往后最近的一个 3 小时整点
+     * （实测基准 14:00 → hour1 首项 17:00）。拼接绝对时间轴时以它为锚。
+     */
+    val hourtime: String? = null,
+    /**
+     * 逐 3 小时预报，hour1..hour7 各 8 组。
+     *
+     * hour1 从基准时刻之后开始并**跨过午夜**（实测 17:00→次日 14:00），
+     * hour2..hour7 各自从 08:00 到次日 05:00。相邻数组的时间有重叠，
+     * 由 [HourlyParser] 去重并按时间排序。
+     */
+    val hour1: List<HourlyItem>? = null,
+    val hour2: List<HourlyItem>? = null,
+    val hour3: List<HourlyItem>? = null,
+    val hour4: List<HourlyItem>? = null,
+    val hour5: List<HourlyItem>? = null,
+    val hour6: List<HourlyItem>? = null,
+    val hour7: List<HourlyItem>? = null
 ) : WeatherEnvelope
 
 /**
@@ -130,6 +153,50 @@ data class LatLonWeatherResponse(
     val name: String? = null,            // 城市名称（拼音，如 Zhongshan）
     val dt: Long? = null                 // 数据更新时间戳（秒）
 ) : WeatherEnvelope
+
+/**
+ * 逐 3 小时预报条目（地址端点 `tqyb.php?hourtype=1` 的 hour1..hour7 元素）。
+ *
+ * ## 为什么是中文键名
+ * 接口对逐小时数组**用中文键**下发（实测 2026-12-09，广州），而不是英文：
+ * `时间/天气/图标/气温/降水/风速/风向/气压/湿度/云量`。
+ * kotlinx.serialization 默认不认非 ASCII 键名，所以每个字段都要用 `@SerialName` 显式映射。
+ *
+ * ## 为什么数值全是字符串
+ * 实测取值：`气温`="18.8℃"、`湿度`="92.3%"、`气压`="1011.4hPa"、
+ * `风速`="2.9m/s"、`云量`="53.1%"、`降水`="0.4mm" 或 "无降水"。
+ * 数值与单位连在一起，解析时**去单位后转数字**（见 [HourlyParser]）。
+ *
+ * ## 时间只有钟点，没有日期
+ * `时间` 形如 "17:00"，不含日期；且 hour1 从 17:00 起、跨过午夜到次日 14:00
+ * （实测序列 17:00/20:00/23:00/02:00/05:00/08:00/11:00/14:00），
+ * 所以拼接时间轴必须处理跨天，不能按「小时递增」硬算。
+ *
+ * `天气` 实测可能为 null（hour7 有 2 处），其余字段未见缺失。
+ */
+@Serializable
+data class HourlyItem(
+    /** 钟点，形如 "17:00"，本地时间、不含日期 */
+    @SerialName("时间") val time: String? = null,
+    /** 天气现象，如「多云」「中雨」；实测可为 null */
+    @SerialName("天气") val weather: String? = null,
+    /** 天气图标 URL */
+    @SerialName("图标") val iconUrl: String? = null,
+    /** 气温，形如 "18.8℃" */
+    @SerialName("气温") val temperature: String? = null,
+    /** 降水量，形如 "0.4mm" 或 "无降水" */
+    @SerialName("降水") val precipitation: String? = null,
+    /** 风速，形如 "2.9m/s" */
+    @SerialName("风速") val windSpeed: String? = null,
+    /** 风向文字，如「东北风」 */
+    @SerialName("风向") val windDirection: String? = null,
+    /** 气压，形如 "1011.4hPa" */
+    @SerialName("气压") val pressure: String? = null,
+    /** 相对湿度，形如 "92.3%" */
+    @SerialName("湿度") val humidity: String? = null,
+    /** 云量，形如 "53.1%" */
+    @SerialName("云量") val cloudCover: String? = null
+)
 
 /** 实况信息 */
 @Serializable

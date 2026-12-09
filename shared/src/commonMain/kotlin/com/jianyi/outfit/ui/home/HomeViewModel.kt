@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.jianyi.outfit.data.AppDependencies
 import com.jianyi.outfit.data.SoundEffect
 import com.jianyi.outfit.data.model.AlmanacDay
+import com.jianyi.outfit.data.model.AstroInfo
 import com.jianyi.outfit.data.model.ForecastDay
 import com.jianyi.outfit.data.model.HistoricalEvent
 import com.jianyi.outfit.data.model.Horoscope
+import com.jianyi.outfit.data.model.HourlyForecast
 import com.jianyi.outfit.data.model.LifeIndex
 import com.jianyi.outfit.data.model.OutfitRecommendation
 import com.jianyi.outfit.data.model.UserPreferences
@@ -15,14 +17,17 @@ import com.jianyi.outfit.data.model.WeatherDataSource
 import com.jianyi.outfit.data.model.WeatherNow
 import com.jianyi.outfit.data.repository.RateLimitedException
 import com.jianyi.outfit.engine.AlmanacEngine
+import com.jianyi.outfit.engine.AstroEngine
 import com.jianyi.outfit.engine.HistoryTodayEngine
 import com.jianyi.outfit.engine.HoroscopeEngine
 import com.jianyi.outfit.engine.LifeIndexEngine
 import com.jianyi.outfit.engine.OutfitRecommendationEngine
 import com.jianyi.outfit.platform.currentTimeMillis
+import com.jianyi.outfit.platform.currentEpochSeconds
 import com.jianyi.outfit.platform.currentHourOfDay
 import com.jianyi.outfit.platform.formatGeoKey
 import com.jianyi.outfit.platform.todayCivilDate
+import com.jianyi.outfit.platform.utcOffsetSeconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +52,19 @@ data class HomeUiState(
     val weatherCachedAt: Long? = null,
     val recommendation: OutfitRecommendation? = null,
     val lifeIndices: List<LifeIndex> = emptyList(),
+    /**
+     * 月相 / 月出月落 / 潮汐。
+     *
+     * 纯本地计算（[AstroEngine]），无加载态无失败态：
+     * 只有实况带坐标时才有值，缺坐标则为 null、UI 整块不显示。
+     */
+    val astro: AstroInfo? = null,
+    /**
+     * 逐 3 小时预报。地址端点才有；经纬度定位下为空列表，
+     * 原因写在 [hourlyNote] 里而不是静默留白。
+     */
+    val hourly: HourlyForecast = HourlyForecast(emptyList()),
+    val hourlyNote: String? = null,
     /** 7 日预报，接口按省/市提供；经纬度定位拿不到时为空 */
     val forecast: List<ForecastDay> = emptyList(),
     /** 预报为什么没有内容（不静默吞掉，直接写在界面上） */
@@ -107,6 +125,9 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
 
     /** 当前天气请求对应的预报请求 */
     private var forecastJob: Job? = null
+
+    /** 当前天气请求对应的逐小时请求 */
+    private var hourlyJob: Job? = null
 
     /** 每次定位或天气加载递增；所有成功、失败、预报提交都必须属于当前代 */
     private var generation = 0L
@@ -170,12 +191,15 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
             deps.settingsRepository.preferences.collect { prefs ->
                 _uiState.update { state ->
                     val weather = state.weather
+                    // 天文信息只随天气/日期变，偏好变化时复用已有的，别每换一次偏好重算一遍
+                    val astro = state.astro ?: weather?.let { computeAstro(it) }
                     state.copy(
                         prefs = prefs,
                         recommendation = weather
                             ?.let { OutfitRecommendationEngine.recommend(it, prefs) },
-                        lifeIndices = weather?.let { LifeIndexEngine.compute(it, prefs) }
-                            ?: emptyList()
+                        lifeIndices = weather?.let { LifeIndexEngine.compute(it, prefs, astro) }
+                            ?: emptyList(),
+                        astro = astro
                     )
                 }
             }
@@ -337,7 +361,25 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
         val token = ++generation
         weatherJob?.cancel()
         forecastJob?.cancel()
+        hourlyJob?.cancel()
         weatherJob = viewModelScope.launch { request(token) }
+    }
+
+    /**
+     * 算天文信息（月相 / 月出月落 / 潮汐）。
+     *
+     * 纯函数、无 IO、无异常路径：缺坐标就返回 null，
+     * 调用方据此让 UI 整块不显示，而不是摆一排「--」。
+     */
+    private fun computeAstro(weather: WeatherNow): AstroInfo? {
+        val lat = weather.latitude ?: return null
+        val lon = weather.longitude ?: return null
+        return AstroEngine.compute(
+            epochSeconds = currentEpochSeconds(),
+            lat = lat,
+            lon = lon,
+            utcOffsetSeconds = utcOffsetSeconds()
+        )
     }
 
     private fun startLoad(key: String, source: LocationSource, fetch: suspend () -> Result<WeatherNow>) {
@@ -383,6 +425,7 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                 loadedKey = key
                 rateLimitAutoRetried = false
                 _uiState.updateIfCurrent(token) { state ->
+                    val astro = computeAstro(weather)
                     state.copy(
                         isLoading = false,
                         isRefreshing = false,
@@ -393,7 +436,10 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                         rateLimitRetryIn = null,
                         locationSource = source,
                         recommendation = OutfitRecommendationEngine.recommend(weather, state.prefs),
-                        lifeIndices = LifeIndexEngine.compute(weather, state.prefs)
+                        lifeIndices = LifeIndexEngine.compute(weather, state.prefs, astro),
+                        astro = astro,
+                        hourly = HourlyForecast(emptyList()),
+                        hourlyNote = null
                     )
                 }
                 if (token != generation) return@fold
@@ -403,6 +449,7 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                 // 失败、限流、过期缓存回退都走不到这里，所以不会出现「报错了还叮一下」。
                 if (refreshing) deps.audio.playEffect(SoundEffect.REFRESH_DONE)
                 loadForecast(weather, token)
+                loadHourly(weather, token)
                 notifyExtremeWeatherIfNeeded(weather, token)
             },
             onFailure = { e ->
@@ -506,6 +553,55 @@ class HomeViewModel(private val deps: AppDependencies) : ViewModel() {
                 onFailure = { e ->
                     if (e is CancellationException) return@fold
                     _uiState.updateIfCurrent(token) { it.copy(forecastNote = friendly(e.message)) }
+                }
+            )
+        }
+    }
+
+    /**
+     * 加载逐 3 小时预报。
+     *
+     * 与逐日预报同源（地址端点），所以经纬度定位下同样拿不到 ——
+     * 沿用逐日预报的处理：把原因写在卡片上，不猜、不静默留白。
+     */
+    private fun loadHourly(weather: WeatherNow, token: Long) {
+        if (token != generation) return
+        hourlyJob?.cancel()
+        if (weather.province.isBlank()) {
+            _uiState.updateIfCurrent(token) {
+                it.copy(
+                    hourly = HourlyForecast(emptyList()),
+                    hourlyNote = "当前为经纬度定位，数据源不提供该地逐小时预报"
+                )
+            }
+            return
+        }
+        hourlyJob = viewModelScope.launch {
+            val result = try {
+                deps.weatherRepository.hourly(
+                    weather.province,
+                    weather.city,
+                    utcOffsetSeconds()
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+            result.fold(
+                onSuccess = { forecast ->
+                    _uiState.updateIfCurrent(token) {
+                        it.copy(
+                            hourly = forecast,
+                            hourlyNote = if (forecast.isEmpty) {
+                                "接口未返回逐小时数据，稍后下拉刷新可再试"
+                            } else null
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    if (e is CancellationException) return@fold
+                    _uiState.updateIfCurrent(token) { it.copy(hourlyNote = friendly(e.message)) }
                 }
             )
         }

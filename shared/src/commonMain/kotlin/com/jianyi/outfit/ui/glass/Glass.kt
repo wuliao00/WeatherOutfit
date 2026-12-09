@@ -377,6 +377,7 @@ fun Modifier.glassMaterial(
         )
         .background(recipe.sheen, shape)
         .border(recipe.rimWidth, recipe.rim, shape)
+        .liquidRim(shape = shape, emphasis = emphasis, role = role, dark = dark)
 }
 
 /**

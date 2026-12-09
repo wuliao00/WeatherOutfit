@@ -1,6 +1,7 @@
 package com.jianyi.outfit.data.repository
 
 import com.jianyi.outfit.data.model.ForecastDay
+import com.jianyi.outfit.data.model.HourlyForecast
 import com.jianyi.outfit.data.model.WeatherNow
 import kotlinx.coroutines.flow.Flow
 
@@ -28,6 +29,17 @@ interface WeatherRepository {
 
     /** 查询未来 7 天预报（不缓存） */
     suspend fun forecast(province: String, city: String): Result<List<ForecastDay>>
+
+    /**
+     * 查询逐 3 小时预报（不缓存）。
+     *
+     * @param utcOffsetSeconds 本地时区偏移，用于把接口给的本地钟点换算成绝对时间
+     */
+    suspend fun hourly(
+        province: String,
+        city: String,
+        utcOffsetSeconds: Int
+    ): Result<HourlyForecast>
 
     /**
      * 读取缓存的天气快照（忽略 TTL）。
