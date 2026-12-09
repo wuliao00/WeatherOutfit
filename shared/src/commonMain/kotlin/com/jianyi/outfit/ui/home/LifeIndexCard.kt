@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jianyi.outfit.data.model.LifeIndex
 import com.jianyi.outfit.ui.sound.rememberTapFeedback
-import com.jianyi.outfit.ui.sound.tapThen
 import com.jianyi.outfit.ui.theme.HighTempOrange
 import com.jianyi.outfit.ui.theme.LowTempBlue
 import com.jianyi.outfit.ui.theme.MotionSpecs
@@ -133,7 +132,7 @@ private fun LifeIndexCell(
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.07f)
                 }
             )
-            .clickable(onClick = tapThen(tap) { onClick() })
+            .clickable(onClick = { tap(); onClick() })
             .padding(vertical = 10.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

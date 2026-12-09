@@ -142,10 +142,11 @@ class SettingsRepositoryImpl(private val backend: PreferenceBackend) : SettingsR
         /* 声音：没写过 = 关。老用户升级后不会被突然响起的声音吓到 */
         musicEnabled = boolean(KEY_MUSIC) ?: false,
         soundEffectsEnabled = boolean(KEY_SFX) ?: false,
-        /* 今日三卡：没写过 = 关，与模型默认值一致 —— 老用户升级后不会凭空多出内容 */
-        almanacCardEnabled = boolean(KEY_CARD_ALMANAC) ?: false,
-        historyCardEnabled = boolean(KEY_CARD_HISTORY) ?: false,
-        horoscopeCardEnabled = boolean(KEY_CARD_HOROSCOPE) ?: false,
+        /* 今日三卡：没写过 = 开。这三个键只有显式关过的人才有值，
+           其余用户吃到这里的默认 —— 见 UserPreferences 里关于「老用户不受影响」的说明 */
+        almanacCardEnabled = boolean(KEY_CARD_ALMANAC) ?: true,
+        historyCardEnabled = boolean(KEY_CARD_HISTORY) ?: true,
+        horoscopeCardEnabled = boolean(KEY_CARD_HOROSCOPE) ?: true,
         /* 生日：没写过 = 0 = 未设置，卡片与推送退回按当天太阳星座 */
         birthMonth = int(KEY_BIRTH_MONTH) ?: 0,
         birthDay = int(KEY_BIRTH_DAY) ?: 0

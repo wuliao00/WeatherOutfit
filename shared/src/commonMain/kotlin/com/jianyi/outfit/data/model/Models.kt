@@ -190,10 +190,20 @@ data class UserPreferences(
     /** 音效：换景、下拉刷新、点击等轻量提示音 */
     val soundEffectsEnabled: Boolean = false,
     /* ---- 今日三卡（黄历 / 历史上的今天 / 星座）---- */
-    /** 今日三卡开关：默认全关。升级不该给用户凭空加出内容 */
-    val almanacCardEnabled: Boolean = false,
-    val historyCardEnabled: Boolean = false,
-    val horoscopeCardEnabled: Boolean = false,
+    /**
+     * 今日三卡开关：默认全开。
+     *
+     * 曾经默认全关，理由是「升级不该给用户凭空加出内容」。这个判断后来被用户推翻了：
+     * 这三张卡本来就是首页信息的一部分，默认关着等于把功能藏起来，
+     * 而用户打开 App 的第一眼就该看到它们 —— 想知道今天宜忌、历史上的今天发生了什么，
+     * 不该先去设置里翻开关。
+     *
+     * **老用户不受影响**：DataStore 里写过 `false` 的键会被原样读回，
+     * 仓库侧的 `?: true` 只对「从未写过该键」的人生效。显式关过的人不会被重新打开。
+     */
+    val almanacCardEnabled: Boolean = true,
+    val historyCardEnabled: Boolean = true,
+    val horoscopeCardEnabled: Boolean = true,
     /* ---- 我的星座（生日）---- */
     /**
      * 出生月 / 出生日，0 表示未设置。

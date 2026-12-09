@@ -102,7 +102,6 @@ import com.jianyi.outfit.ui.scenery.LocalSceneryController
 import com.jianyi.outfit.ui.scenery.Scenery
 import com.jianyi.outfit.ui.scenery.SceneryPickerSheet
 import com.jianyi.outfit.ui.sound.rememberTapFeedback
-import com.jianyi.outfit.ui.sound.tapThen
 import com.jianyi.outfit.ui.theme.HighTempOrange
 import com.jianyi.outfit.ui.theme.LocalScenery
 import com.jianyi.outfit.ui.theme.LowTempBlue
@@ -336,7 +335,7 @@ private fun HomeTopBar(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = tapThen(tap) { onCityClick() })
+                    .clickable(onClick = { tap(); onCityClick() })
                     .padding(vertical = 3.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

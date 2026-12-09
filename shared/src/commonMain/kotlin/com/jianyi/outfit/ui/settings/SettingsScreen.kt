@@ -81,7 +81,6 @@ import com.jianyi.outfit.ui.scenery.LocalSceneryController
 import com.jianyi.outfit.ui.scenery.SceneryGrid
 import com.jianyi.outfit.ui.scenery.SceneryStrip
 import com.jianyi.outfit.ui.sound.rememberTapFeedback
-import com.jianyi.outfit.ui.sound.tapThen
 import com.jianyi.outfit.ui.theme.LocalScenery
 import kotlin.math.roundToInt
 
@@ -282,14 +281,14 @@ fun SettingsScreen(
                 )
                 SwitchRow(
                     title = "历史上的今天",
-                    subtitle = "每天 3 条，史料整理未逐条核实",
+                    subtitle = "每天 3 条，史料整理已交叉核对",
                     checked = state.prefs.historyCardEnabled,
                     onCheckedChange = viewModel::setHistoryCard,
                     dark = dark
                 )
                 SwitchRow(
                     title = "星座运势",
-                    subtitle = "娱乐内容，无预测依据",
+                    subtitle = "星座与日期区间准确；运势文案为娱乐内容，无预测依据",
                     checked = state.prefs.horoscopeCardEnabled,
                     onCheckedChange = viewModel::setHoroscopeCard,
                     dark = dark
@@ -543,7 +542,7 @@ private fun Segments(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
-                        .clickable { tapThen(tap) { onSelect(index) } },
+                        .clickable { tap(); onSelect(index) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -727,9 +726,7 @@ private fun SwitchRow(
         Spacer(Modifier.width(10.dp))
         // 开关被置灰时不接音效：按了没反应的开关不该出声
         val tap = rememberTapFeedback()
-        val onToggle: (Boolean) -> Unit =
-            if (enabled) ({ next -> tapThen(tap) { onCheckedChange(next) } })
-            else onCheckedChange
+        val onToggle = toggleHandler(enabled, tap, onCheckedChange)
         Switch(
             checked = checked,
             onCheckedChange = onToggle,
@@ -754,7 +751,7 @@ private fun TextButtonRow(text: String, onClick: (() -> Unit)?) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .clickable(enabled = onClick != null) { onClick?.let { handler -> tapThen(tap) { handler() } } }
+            .clickable(enabled = onClick != null) { onClick?.let { handler -> tap(); handler() } }
             .padding(vertical = 8.dp)
     )
 }

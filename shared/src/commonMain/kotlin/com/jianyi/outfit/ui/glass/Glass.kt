@@ -41,7 +41,6 @@ import com.jianyi.outfit.data.model.GlassQuality
 import com.jianyi.outfit.ui.motion.pressFollow
 import com.jianyi.outfit.ui.scenery.Scenery
 import com.jianyi.outfit.ui.sound.rememberTapFeedback
-import com.jianyi.outfit.ui.sound.tapThen
 import com.jianyi.outfit.ui.theme.LocalScenery
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeStyle
@@ -407,7 +406,7 @@ fun GlassSurface(
     val press = interactionSource ?: remember { MutableInteractionSource() }
     // 只有真正绑定了 onClick 的卡片才是「可点的」；仅长按的卡片松手时不该响
     val tap = rememberTapFeedback()
-    val click = onClick?.let { handler -> tapThen(tap) { handler() } }
+    val click = onClick?.let { handler -> { tap(); handler() } }
 
     Column(
         modifier = modifier
@@ -510,7 +509,7 @@ fun GlassIconButton(
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = tapThen(tap) { onClick() }
+                onClick = { tap(); onClick() }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -545,7 +544,7 @@ fun GlassPill(
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
-                            onClick = tapThen(tap) { onClick() }
+                            onClick = { tap(); onClick() }
                         )
                 } else Modifier
             )

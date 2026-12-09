@@ -158,20 +158,44 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun 三张卡开关默认全关且互不影响() = runTest {
+    fun 三张卡开关默认全开且互不影响() = runTest {
         val repo = SettingsRepositoryImpl(FakeBackend())
         val defaults = repo.preferences.first()
-        assertFalse(defaults.almanacCardEnabled, "三张卡默认关：升级不该凭空长出内容")
-        assertFalse(defaults.historyCardEnabled)
-        assertFalse(defaults.horoscopeCardEnabled)
+        assertTrue(defaults.almanacCardEnabled, "三张卡默认开：首页信息不该藏在设置里")
+        assertTrue(defaults.historyCardEnabled)
+        assertTrue(defaults.horoscopeCardEnabled)
 
-        repo.setAlmanacCardEnabled(true)
-        repo.setHistoryCardEnabled(true)
+        repo.setAlmanacCardEnabled(false)
+        repo.setHistoryCardEnabled(false)
 
         val after = repo.preferences.first()
-        assertTrue(after.almanacCardEnabled)
-        assertTrue(after.historyCardEnabled)
-        assertFalse(after.horoscopeCardEnabled, "三个开关互相独立")
+        assertFalse(after.almanacCardEnabled)
+        assertFalse(after.historyCardEnabled)
+        assertTrue(after.horoscopeCardEnabled, "三个开关互相独立")
+    }
+
+    /**
+     * 显式关过的人不能被新默认值顶回去。
+     *
+     * 这是改默认值时最容易踩的坑：把 `?: false` 改成 `?: true` 之后，
+     * 只有「盘上根本没这个键」的用户吃到新默认；写过 `false` 的键会被原样读回。
+     * 老用户当年主动关掉过这三张卡，升级后必须还是关的 —— 否则等于替他做了决定。
+     */
+    @Test
+    fun 显式关过的三张卡升级后仍是关的() = runTest {
+        val repo = SettingsRepositoryImpl(FakeBackend())
+        repo.setAlmanacCardEnabled(false)
+        repo.setHistoryCardEnabled(false)
+        repo.setHoroscopeCardEnabled(false)
+
+        // 模拟升级：重新建一个仓库读同一个盘
+        val afterUpgrade = SettingsRepositoryImpl(FakeBackend(
+            mapOf("card_almanac" to false, "card_history" to false, "card_horoscope" to false)
+        )).preferences.first()
+
+        assertFalse(afterUpgrade.almanacCardEnabled, "盘上写着 false 就必须读到 false，不能被新默认覆盖")
+        assertFalse(afterUpgrade.historyCardEnabled)
+        assertFalse(afterUpgrade.horoscopeCardEnabled)
     }
 
     @Test
